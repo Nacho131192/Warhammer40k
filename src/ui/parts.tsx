@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { WORD, word } from '../data/equivalencias'
 import { ABILITY_TEXT, TAG_NAME, TRAIT_TEXT } from '../data/glossary'
 import type { Faction, UnitDef, Weapon } from '../engine/types'
 import { go } from './hooks'
@@ -27,7 +28,7 @@ export function Stats({ d }: { d: UnitDef }) {
   const rows: [string, string | number, string][] = [
     ['Mov', `${d.move}″`, 'Movimiento'], ['Bli', d.armor, 'Blindaje: lo que debe igualar la penetración'], ['Agu', d.hp, 'Aguante por figura'], ['Tem', d.temple, 'Temple: con esta presión queda quebrada'], ['Pre', d.presence, 'Presencia por figura para controlar fuentes'],
   ]
-  return <dl className="stats">{rows.map(([k, v, t]) => <div key={k} title={t}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+  return <dl className="stats">{rows.map(([k, v, t]) => <div key={k} title={t}><dt>{k}{WORD[k] && word(k) !== k && <small>{WORD[k]}</small>}</dt><dd>{v}</dd></div>)}</dl>
 }
 export const traitLine = (w: Weapon) => w.traits.map(t => TRAIT_TEXT[t.key].name + (t.value ? ` ${t.value}` : '')).join(', ')
 export function WeaponTable({ list, counts }: { list: Weapon[]; counts?: Record<string, number> }) {

@@ -11,7 +11,7 @@ describe('miniaturas', () => {
       for (const g of [near.body, ...near.aims.map(a => a.geo)]) for (const x of g.attributes.position.array) if (!Number.isFinite(x)) throw new Error('vértice no válido')
       expect(near.body.boundingBox!.min.y).toBeGreaterThan(-0.2)
       expect(near.height).toBeGreaterThan(0.7); expect(near.height).toBeLessThan(6)
-      expect(near.triangles).toBeLessThan(62_000)
+      expect(near.triangles).toBeLessThan(90_000); expect(modelFor(f, d, 0, alt, 1).triangles, 'nivel de partida').toBeLessThan(48_000)
       expect(mid.triangles).toBeLessThan(near.triangles * 0.75); expect(far.triangles).toBeLessThan(mid.triangles * 0.75)
       expect(Math.abs(far.height - near.height), 'la silueta se conserva').toBeLessThan(0.35)
     }

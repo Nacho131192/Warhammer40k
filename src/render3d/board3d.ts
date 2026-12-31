@@ -13,7 +13,7 @@ import { unitGap, leadFigure } from '../engine/query'
 import { obstacleAhead, visionRays } from '../engine/vision'
 import type { BoardRenderer, BoardScene, EyesInfo, Inset } from '../render/types'
 import { AoPass, ambientDust, beamMesh, contactMesh, Dice, GRADE, Smoke, waveMesh } from './fx'
-import { kitMaterial, type Model } from './kit'
+import { kitDepth, kitMaterial, type Model } from './kit'
 import { baseGeometry, type Lod, modelFor, SIDE } from './models'
 import { paintOverlay } from './overlay'
 import { disposeTable, gearGeometry, haloTexture, horizonGeometry, propsGeometry, skyDome, tableGeometry, tableMaterials, type TableMaterials } from './table'
@@ -22,11 +22,11 @@ import { groundGeometry, groundMaterial, groundY, sceneryGeometry, slabGeometry,
 export type Quality = 'bajo' | 'medio' | 'alto' | 'ultra' | 'maximo'
 /** ss: sobremuestreo; mpx: tope de megapíxeles por fotograma; lod: nivel más fino permitido; lodPx: píxeles por pulgada desde los que se usa cada nivel. */
 const TIERS = {
-  bajo: { dpr: 1, ss: 1, mpx: 2.5, shadow: 0, detail: 0.6, tex: 12, env: false, micro: false, hd: false, post: false, ao: 0, bits: 120, lod: 2, lodPx: [999, 60, 26], dust: 0, smoke: 0, dice: 6 },
-  medio: { dpr: 1.5, ss: 1, mpx: 4, shadow: 1536, detail: 0.85, tex: 18, env: true, micro: false, hd: false, post: false, ao: 0, bits: 220, lod: 1, lodPx: [999, 46, 17], dust: 140, smoke: 60, dice: 10 },
-  alto: { dpr: 1.75, ss: 1, mpx: 7, shadow: 2560, detail: 1, tex: 26, env: true, micro: true, hd: false, post: true, ao: 0, bits: 360, lod: 0, lodPx: [190, 34, 13], dust: 300, smoke: 110, dice: 14 },
-  ultra: { dpr: 2, ss: 1, mpx: 9, shadow: 4096, detail: 1.4, tex: 32, env: true, micro: true, hd: true, post: true, ao: 9, bits: 480, lod: 0, lodPx: [120, 22, 9], dust: 560, smoke: 170, dice: 14 },
-  maximo: { dpr: 3, ss: 1.5, mpx: 14, shadow: 8192, detail: 1.8, tex: 44, env: true, micro: true, hd: true, post: true, ao: 14, bits: 640, lod: 0, lodPx: [70, 14, 6], dust: 800, smoke: 220, dice: 14 },
+  bajo: { poses: 1, dpr: 1, ss: 1, mpx: 2.5, shadow: 0, detail: 0.6, tex: 12, env: false, micro: false, hd: false, post: false, ao: 0, bits: 120, lod: 2, lodPx: [999, 60, 26], dust: 0, smoke: 0, dice: 6 },
+  medio: { poses: 1, dpr: 1.5, ss: 1, mpx: 4, shadow: 1536, detail: 0.85, tex: 18, env: true, micro: false, hd: false, post: false, ao: 0, bits: 220, lod: 1, lodPx: [999, 46, 17], dust: 140, smoke: 60, dice: 10 },
+  alto: { poses: 2, dpr: 1.75, ss: 1, mpx: 7, shadow: 2560, detail: 1, tex: 26, env: true, micro: true, hd: false, post: true, ao: 0, bits: 360, lod: 0, lodPx: [190, 34, 13], dust: 300, smoke: 110, dice: 14 },
+  ultra: { poses: 3, dpr: 2, ss: 1, mpx: 9, shadow: 4096, detail: 1.4, tex: 32, env: true, micro: true, hd: true, post: true, ao: 9, bits: 480, lod: 0, lodPx: [120, 22, 9], dust: 560, smoke: 170, dice: 14 },
+  maximo: { poses: 3, dpr: 3, ss: 1.5, mpx: 14, shadow: 8192, detail: 1.8, tex: 44, env: true, micro: true, hd: true, post: true, ao: 14, bits: 640, lod: 0, lodPx: [70, 14, 6], dust: 800, smoke: 220, dice: 14 },
 } as const
 const TACTIC_FOV = 32
 interface Eyes { id: string; yaw: number; pitch: number; fov: number; at: THREE.Vector3 }
@@ -63,6 +63,7 @@ export class Board3D implements BoardRenderer {
   private rings: { p: THREE.Vector3; t0: number; r: number; c: string }[] = []
   private table: TableMaterials | null = null; private sky: ReturnType<typeof skyDome> | null = null; private gears: THREE.InstancedMesh; private halo = haloTexture(); private lampLights: THREE.PointLight[] = []
   private eyes: Eyes | null = null; private curtain: THREE.Mesh | null = null; private curtainOf: unknown = null
+  private depth: THREE.MeshDepthMaterial
   private aimTo = new Map<string, number>(); private aimNow = new Map<string, number>(); private grade: ShaderPass | null = null; private fast = 0; private puffAt = 0
   private ray = new THREE.Raycaster(); private flat = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
   private opt: (typeof TIERS)[Quality]
@@ -84,7 +85,7 @@ export class Board3D implements BoardRenderer {
     if (this.opt.env) this.world.environment = this.skyLight()
     this.world.environmentIntensity = 0.85
     if (this.opt.shadow) { this.sun.castShadow = true; this.sun.shadow.mapSize.setScalar(Math.min(this.opt.shadow, this.gl.capabilities.maxTextureSize)); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.035; this.sun.shadow.radius = 2.5 }
-    this.mat = kitMaterial({}, this.opt.env, this.opt.micro); this.ghostMat = kitMaterial({ transparent: true, opacity: 0.6, depthWrite: false, emissive: '#5a7a80' }, false)
+    this.mat = kitMaterial({}, this.opt.env, this.opt.micro, this.time); this.depth = kitDepth(this.time); this.ghostMat = kitMaterial({ transparent: true, opacity: 0.6, depthWrite: false, emissive: '#5a7a80' }, false, false, this.time)
     const inst = (g: THREE.BufferGeometry, m: THREE.Material, n: number, cast = false) => { const x = new THREE.InstancedMesh(g, m, n); x.count = 0; x.frustumCulled = false; x.castShadow = cast; x.receiveShadow = cast; x.setColorAt(0, COL.set('#fff')); this.world.add(x); return x }
     this.bases = inst(baseGeometry(), this.mat, 400, true)
     // La marca de bando va en el canto: anillo liso (Poniente) o partido (Levante), además del color.
@@ -114,7 +115,7 @@ export class Board3D implements BoardRenderer {
   /** Construye mundo, modelos y sombreadores por pasos, avisando del progreso de 0 a 1. */
   async prepare(s: GameState, livery: [string, string], step: (p: number) => void) {
     const rest = () => new Promise<void>(r => setTimeout(r)), jobs: (() => void)[] = [], seen = new Set<string>()
-    for (const u of s.units) for (const f of u.figures) { const w = f.weapons.join(), k = `${u.owner}${u.defId}${w}`; if (seen.has(k)) continue; seen.add(k); for (const l of [1, 2, 3] as Lod[]) if (l >= this.opt.lod) jobs.push(() => this.pool(this.model(s, u, f.weapons, l, livery).body)) }
+    for (const u of s.units) for (const f of u.figures) { const w = f.weapons.join(), k = `${u.owner}${u.defId}${w}`; if (seen.has(k)) continue; seen.add(k); for (const l of [1, 2, 3] as Lod[]) if (l >= this.opt.lod) for (let q = 0; q < (u.figures.length > 1 ? this.opt.poses : 1); q++) jobs.push(() => this.pool(this.model(s, u, f.weapons, l, livery, q).body)) }
     step(0.05); this.table = await tableMaterials(this.opt.env, this.gl.capabilities.getMaxAnisotropy() * (this.opt.hd ? 1 : 0.5), this.opt.hd); if (this.dead) return disposeTable(this.table)
     step(0.15); await rest(); this.buildWorld(s); this.daylight(s); step(0.3)
     for (let i = 0; i < jobs.length && !this.dead; i++) { jobs[i](); if (i % 3 === 2) { step(0.3 + (0.55 * i) / jobs.length); await rest() } }
@@ -127,7 +128,7 @@ export class Board3D implements BoardRenderer {
     for (const m of [...this.pools.values(), this.bases, this.rims, this.bits, this.lamps, this.contact, this.beams, this.waves, this.gears]) { m.dispose(); if (![...this.pools.values()].includes(m)) m.geometry.dispose() }
     this.dice.dispose(); this.smoke?.dispose()
     if (this.table) disposeTable(this.table); this.halo.dispose()
-    this.mat.dispose(); this.ghostMat.dispose(); this.world.environment?.dispose(); this.composer?.dispose(); this.bloom?.dispose(); this.gl.dispose(); this.gl.forceContextLoss()
+    this.depth.dispose(); this.mat.dispose(); this.ghostMat.dispose(); this.world.environment?.dispose(); this.composer?.dispose(); this.bloom?.dispose(); this.gl.dispose(); this.gl.forceContextLoss()
     this.gl.domElement.remove(); this.hud.remove()
   }
 
@@ -342,19 +343,20 @@ export class Board3D implements BoardRenderer {
   }
   private spawn(b: Bit) { if (this.live.length < this.opt.bits) this.live.push(b) }
   private yawOf(u: Unit) { return this.yaw.get(u.id) ?? (u.owner === 0 ? 0 : Math.PI) }
-  private model(s: GameState, u: Unit, weapons: string[], lod: Lod, livery = this.scene?.livery) {
+  private model(s: GameState, u: Unit, weapons: string[], lod: Lod, livery = this.scene?.livery, pose = 0) {
     const d = defOf(s, u), l = Math.max(lod, this.opt.lod) as Lod
-    return modelFor(factionOf(s, u.owner), d, u.owner, weapons.join() !== d.weapons.join(), l, livery?.[u.owner])
+    return modelFor(factionOf(s, u.owner), d, u.owner, weapons.join() !== d.weapons.join(), l, livery?.[u.owner], u.figures.length > 1 ? pose % this.opt.poses : 0)
   }
   /** Nivel de detalle según los píxeles que ocupa una pulgada a esa distancia. */
   private lodAt(x: number, z: number): Lod { const px = this.h / (2 * Math.tan((this.cam.fov * Math.PI) / 360) * this.cam.position.distanceTo(T.set(x, 1, z))); const q = this.opt.lodPx; return px > q[0] ? 0 : px > q[1] ? 1 : px > q[2] ? 2 : 3 }
   private pool(g: THREE.BufferGeometry): THREE.InstancedMesh {
     let p = this.pools.get(g)
-    if (!p) { p = new THREE.InstancedMesh(g, this.mat, 72); p.castShadow = p.receiveShadow = true; p.frustumCulled = false; p.count = 0; this.world.add(p); this.pools.set(g, p) }
+    if (!p) { g.setAttribute('iAnim', new THREE.InstancedBufferAttribute(new Float32Array(144), 2).setUsage(THREE.DynamicDrawUsage)); p = new THREE.InstancedMesh(g, this.mat, 72); p.customDepthMaterial = this.depth; p.castShadow = p.receiveShadow = true; p.frustumCulled = false; p.count = 0; this.world.add(p); this.pools.set(g, p) }
     return p
   }
-  private put(mesh: THREE.InstancedMesh, x: number, y: number, z: number, yaw: number, scale: number | THREE.Vector3, color: THREE.ColorRepresentation, tilt = 0) {
+  private put(mesh: THREE.InstancedMesh, x: number, y: number, z: number, yaw: number, scale: number | THREE.Vector3, color: THREE.ColorRepresentation, tilt = 0, walk = 0, phase = 0) {
     if (mesh.count >= mesh.instanceMatrix.count) return
+    const an = mesh.geometry.getAttribute('iAnim') as THREE.InstancedBufferAttribute | undefined; if (an) an.setXY(mesh.count, walk, phase)
     M.compose(T.set(x, y, z), Q.setFromEuler(E.set(0, yaw, tilt, 'YXZ')), typeof scale === 'number' ? S.setScalar(scale) : scale)
     mesh.setMatrixAt(mesh.count, M); mesh.setColorAt(mesh.count, COL.set(color)); mesh.count++
   }
@@ -391,9 +393,9 @@ export class Board3D implements BoardRenderer {
       const want = this.aimTo.get(u.id) ?? yaw, cur = this.aimNow.get(u.id) ?? yaw, turnBy = Math.atan2(Math.sin(want - cur), Math.cos(want - cur)), aim = sc.motion ? cur + turnBy * 0.14 : want; this.aimNow.set(u.id, aim)
       u.figures.forEach((f, i) => {
         const p = figurePos(mv, u, i, now), y = groundY(m, p), ph = i * 1.7 + (f.id % 3), x = p.x - ox, z = p.y - oz; mx += p.x; my += p.y
-        const hop = going ? Math.abs(Math.sin(now / 95 + ph)) * (d.tag === 'coloso' ? 0.12 : 0.16) : fly && sc.motion ? Math.sin(now / 700 + ph) * 0.1 : 0, turn = yaw + (u.figures.length > 1 ? Math.sin(ph * 2.3) * 0.14 : 0)
-        const mo = this.model(s, u, f.weapons, lod), gx = x - Math.cos(yaw) * rec * 0.14, gz = z + Math.sin(yaw) * rec * 0.14
-        this.put(this.pool(mo.body), gx, y + 0.1 + hop, gz, turn, 1, tone, (going ? Math.sin(now / 95 + ph) * 0.05 : 0) + (mo.aims.length ? 0 : rec * 0.07))
+        const hop = going ? Math.abs(Math.sin(now / 95 + ph)) * (d.tag === 'coloso' ? 0.07 : 0.05) : fly && sc.motion ? Math.sin(now / 700 + ph) * 0.1 : 0, turn = yaw + (u.figures.length > 1 ? Math.sin(ph * 2.3) * 0.14 : 0)
+        const mo = this.model(s, u, f.weapons, lod, undefined, f.id), hue = (Math.sin(f.id * 12.9898 + u.id.length * 7.1) * 43758.5453) % 1, skin = COL.set(tone).multiplyScalar(0.95 + Math.abs(hue) * 0.11).getHex(), size = u.figures.length > 1 ? 0.975 + Math.abs((hue * 7) % 1) * 0.055 : 1, gx = x - Math.cos(yaw) * rec * 0.14, gz = z + Math.sin(yaw) * rec * 0.14
+        this.put(this.pool(mo.body), gx, y + 0.1 + hop, gz, turn, size, skin, (going ? 0.04 : 0) + (mo.aims.length ? 0 : rec * 0.07), going && !fly ? Math.min(1, t * 6, (1 - t) * 6) : 0, ph * 2.1)
         for (const a of mo.aims) { const [px, py, pz] = a.pivot; this.put(this.pool(a.geo), gx + px * Math.cos(turn) + pz * Math.sin(turn), y + 0.1 + hop + py, gz - px * Math.sin(turn) + pz * Math.cos(turn), aim, 1, tone, rec * 0.06); if (Math.abs(turnBy) > 0.01) this.dirty = true }
         this.put(this.contact, x, y + 0.045, z, 0, d.radius * 1.45, '#ffffff')
         if (this.smoke && going && Math.random() < 0.05) this.smoke.add(T.set(x, y + 0.1, z), { t0: now, size: d.tag === 'coloso' ? 1.3 : 0.6, c: '#6d675a', a: 0.35, ms: 900 })
@@ -417,7 +419,7 @@ export class Board3D implements BoardRenderer {
     for (const b of this.live) { if (now < b.t0) continue; const t = (now - b.t0) / 1000, k = 1 - (now - b.t0) / b.ms, x = b.p.x + b.v.x * t, y = Math.max(0.03, b.p.y + b.v.y * t - b.g * t * t * 0.5), z = b.p.z + b.v.z * t, sz = b.size * (b.stretch > 1 ? 1 : 0.3 + 0.7 * k); this.put(this.bits, x, y, z, -Math.atan2(b.v.z, b.v.x), new THREE.Vector3(sz * b.stretch, sz, sz), b.color) }
     for (const f of s.fuentes) { const c = controller(s, f); this.put(this.lamps, f.pos.x - ox, groundY(m, f.pos) + 2.95, f.pos.y - oz, 0, 1, c === null ? '#ffcf8a' : SIDE[c]); { const gy = groundY(m, f.pos) + 1.75 + (sc.motion ? Math.sin(now / 900 + f.pos.x) * 0.12 : 0), sp = sc.motion ? now / (c === null ? 2600 : 850) : 0; this.put(this.gears, f.pos.x - ox, gy, f.pos.y - oz, c === 1 ? -sp : sp, 1, c === null ? '#ffffff' : SIDE[c]); this.put(this.gears, f.pos.x - ox, gy + 0.34, f.pos.y - oz, c === 1 ? sp : -sp, 0.62, c === null ? '#ffffff' : SIDE[c]) }
       this.put(this.beams, f.pos.x - ox, groundY(m, f.pos) + 0.2, f.pos.y - oz, 0, new THREE.Vector3(0.74, c === null ? 2.2 : 6.5, 0.74), COL.set(c === null ? '#ffb861' : SIDE[c]).multiplyScalar(c === null ? 0.7 : 2.2)) }
-    for (const p of [...this.pools.values(), this.bases, this.rims, this.bits, this.lamps, this.contact, this.beams, this.waves, this.gears]) { p.visible = p.count > 0; p.instanceMatrix.needsUpdate = true; if (p.instanceColor) p.instanceColor.needsUpdate = true }
+    for (const p of [...this.pools.values(), this.bases, this.rims, this.bits, this.lamps, this.contact, this.beams, this.waves, this.gears]) { p.visible = p.count > 0; p.instanceMatrix.needsUpdate = true; const an = p.geometry.getAttribute('iAnim'); if (an) an.needsUpdate = true; if (p.instanceColor) p.instanceColor.needsUpdate = true }
     for (const [k, a] of this.moves) if (now > a.t0 + a.ms) { this.moves.delete(k); this.dirty = true }
     this.pops = this.pops.filter(p => now < p.t0 + 1700)
     if (busy) this.gl.shadowMap.needsUpdate = true

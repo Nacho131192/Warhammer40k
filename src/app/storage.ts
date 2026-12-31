@@ -1,12 +1,13 @@
 import type { ArmyList, Faction, GameState, ScenarioDef } from '../engine/types'
 import { BUILTIN } from '../data/factions'
+import { setEquivalents, withEquivalents } from '../data/equivalencias'
 import { SCENARIOS } from '../data/maps'
 import { packToJson, parsePack, type Pack } from '../engine/pack'
 
 export type Graphics = 'auto' | 'carta' | 'bajo' | 'medio' | 'alto' | 'ultra' | 'maximo'
-export interface Settings { speed: 'lenta' | 'normal' | 'rapida'; sound: boolean; volume: number; music: number; confirmEnd: boolean; motion: boolean; textScale: number; graphics: Graphics; liveries: Record<string, string> }
+export interface Settings { speed: 'lenta' | 'normal' | 'rapida'; sound: boolean; volume: number; music: number; confirmEnd: boolean; motion: boolean; textScale: number; graphics: Graphics; liveries: Record<string, string>; equivalencias: boolean }
 export const DEFAULTS: Settings = {
-  speed: 'normal', sound: true, volume: 0.6, music: 0.4, confirmEnd: true, textScale: 1, graphics: 'auto', liveries: {},
+  speed: 'normal', sound: true, volume: 0.6, music: 0.4, confirmEnd: true, textScale: 1, graphics: 'auto', liveries: {}, equivalencias: true,
   motion: typeof matchMedia === 'undefined' || !matchMedia('(prefers-reduced-motion: reduce)').matches,
 }
 /** Automático: medio en móviles y tabletas, alto en escritorio con holgura. */
@@ -37,6 +38,7 @@ class Store {
   version = 0
   private subs = new Set<Listener>()
   constructor() {
+    setEquivalents(this.settings.equivalencias)
     // Se revalida al cargar: el almacenamiento puede venir de otra versión. Las facciones sueltas antiguas se convierten.
     const saved = read<unknown>(K.packs, null), old = read<unknown>(K.factions, [])
     for (const p of Array.isArray(saved) ? saved.map(x => ({ formato: 'bajamar-paquete', ...x })) : Array.isArray(old) ? old : []) {
@@ -47,7 +49,7 @@ class Store {
   subscribe = (f: Listener) => { this.subs.add(f); return () => { this.subs.delete(f) } }
   snapshot = () => this.version
   private bump() { this.version++; this.subs.forEach(f => f()) }
-  get factions(): Faction[] { return [...BUILTIN, ...this.packs.flatMap(p => p.factions)] }
+  get factions(): Faction[] { return [...BUILTIN.map(withEquivalents), ...this.packs.flatMap(p => p.factions)] }
   get scenarios(): ScenarioDef[] { return [...SCENARIOS, ...this.packs.flatMap(p => p.scenarios)] }
   /** Identificadores ocupados, sin contar el paquete que se va a sustituir. */
   private taken(except?: string) {
@@ -55,14 +57,14 @@ class Store {
     return { factions: [...BUILTIN, ...rest.flatMap(p => p.factions)].map(f => f.id), scenarios: [...SCENARIOS, ...rest.flatMap(p => p.scenarios)].map(x => x.id) }
   }
   faction(id: string) { return this.factions.find(f => f.id === id) }
-  setSettings(p: Partial<Settings>) { this.settings = { ...this.settings, ...p }; write(K.settings, this.settings); this.onSettings(this.settings); this.bump() }
+  setSettings(p: Partial<Settings>) { this.settings = { ...this.settings, ...p }; setEquivalents(this.settings.equivalencias); write(K.settings, this.settings); this.onSettings(this.settings); this.bump() }
   /** Listas guardadas por versiones sin perfil. */
   legacyArmies(): ArmyList[] { const a = read<ArmyList[]>(K.armies, []); return Array.isArray(a) ? a.filter(x => x && typeof x.id === 'string' && Array.isArray(x.units)) : [] }
   /** La cuenta ha cambiado o ha llegado algo de la nube. Solo se aceptan ajustes conocidos y del mismo tipo. */
   replaceFromAccount(armies: ArmyList[], settings: Record<string, unknown>) {
     this.armies = armies
     const ok = Object.entries(settings).filter(([k, v]) => k in DEFAULTS && typeof v === typeof DEFAULTS[k as keyof Settings] && v !== null)
-    if (ok.length) { this.settings = { ...this.settings, ...Object.fromEntries(ok) }; write(K.settings, this.settings) }
+    if (ok.length) { this.settings = { ...this.settings, ...Object.fromEntries(ok) }; setEquivalents(this.settings.equivalencias); write(K.settings, this.settings) }
     this.bump()
   }
   saveArmy(a: ArmyList): boolean {

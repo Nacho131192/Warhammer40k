@@ -51,3 +51,5 @@
 @media (max-width: 420px) { .tools .icon-btn { width: 40px; } }
 .eyes-exit .btn:not(.primary) { color: var(--ink); }
 @media (min-width: 1000px) { .dock-bar .prompt { flex: 1 1 190px; min-width: 0; } }
+.phases small { font-weight: 450; } .stats small { display: block; font-size: .74rem; line-height: 1.05; } .score-num small { white-space: nowrap; }
+@media (max-width: 1250px) { .phases li:not([aria-current]) small { display: none; } } @media (max-width: 999px) { .phases small { display: none; } .topbar .eq { display: none; } }

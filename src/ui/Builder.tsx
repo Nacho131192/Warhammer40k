@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { armyIssues, armyPoints, entryPoints, maxCopies, randomArmy } from '../engine/army'
 import type { ArmyEntry, ArmyList, UnitTag } from '../engine/types'
+import { plain, word } from '../data/equivalencias'
 import { TAG_NAME } from '../data/glossary'
 import { go, useStore } from './hooks'
 import { Glyph, Icon } from './icons'
@@ -13,7 +14,7 @@ export function Builder({ id }: { id?: string }) {
   if (id && saved) return <Editor key={id} start={saved} />
   const create = (factionId: string, auto: boolean) => {
     const f = st.faction(factionId)!
-    const a: ArmyList = auto ? { ...randomArmy(f, 1000, Math.random), id: newId() } : { id: newId(), name: `${f.name}, lista nueva`, factionId, doctrineId: f.doctrines[0].id, limit: 1000, units: [] }
+    const a: ArmyList = auto ? { ...randomArmy(f, 1000, Math.random, plain(f.name)), id: newId() } : { id: newId(), name: `${plain(f.name)}, lista nueva`, factionId, doctrineId: f.doctrines[0].id, limit: 1000, units: [] }
     st.saveArmy(a); go(`ejercitos/${a.id}`)
   }
   return (
@@ -56,7 +57,7 @@ function Editor({ start }: { start: ArmyList }) {
           <div className="points" data-over={pts > a.limit}><b>{pts}</b><span>de {a.limit} puntos</span><div className="meter"><i style={{ width: `${Math.min(100, (pts / a.limit) * 100)}%` }} /></div></div>
           {bad.length > 0 ? <ul className="issues">{bad.map(b => <li key={b}><Icon n="aviso" s={16} />{b}</li>)}</ul> : <p className="legal"><Icon n="ok" s={16} />Lista válida. Se guarda sola.</p>}
           {full && <p className="error" role="alert">El navegador no permite guardar. Los cambios se perderán al cerrar.</p>}
-          <fieldset className="doctrines"><legend>Doctrina</legend>{f.doctrines.map(d => <label key={d.id}><input type="radio" name="doc" checked={a.doctrineId === d.id} onChange={() => save({ ...a, doctrineId: d.id })} /><span><b>{d.name}.</b> {d.desc}</span></label>)}</fieldset>
+          <fieldset className="doctrines"><legend>{word('Doctrina')}</legend>{f.doctrines.map(d => <label key={d.id}><input type="radio" name="doc" checked={a.doctrineId === d.id} onChange={() => save({ ...a, doctrineId: d.id })} /><span><b>{d.name}.</b> {d.desc}</span></label>)}</fieldset>
           <h2>Unidades</h2>
           {a.units.length === 0 && <p className="hint">Añade unidades desde el catálogo.</p>}
           <ul className="entries">{a.units.map((e, i) => {

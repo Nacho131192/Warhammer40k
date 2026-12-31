@@ -9,7 +9,7 @@ import { Choice } from './parts'
 /** Escaparate de una miniatura a pantalla completa. */
 export function Inspect({ f, d, side = 0, onClose }: { f: Faction; d: UnitDef; side?: 0 | 1; onClose: () => void }) {
   const st = useStore(), box = useRef<HTMLDivElement>(null), dlg = useRef<HTMLDialogElement>(null), show = useRef<Showcase | null>(null), pts = useRef(new Map<number, { x: number; y: number }>())
-  const [bando, setBando] = useState<0 | 1>(side), [alt, setAlt] = useState(''), [tri, setTri] = useState(0), [state, setState] = useState<'carga' | 'listo' | 'fallo'>('carga'), livery = st.settings.liveries[f.id] ?? 'base'
+  const [bando, setBando] = useState<0 | 1>(side), [alt, setAlt] = useState(''), [tri, setTri] = useState(0), [walk, setWalk] = useState(false), [state, setState] = useState<'carga' | 'listo' | 'fallo'>('carga'), livery = st.settings.liveries[f.id] ?? 'base'
   useEffect(() => { dlg.current?.showModal(); let live = true; import('../render3d/showcase').then(m => { if (live) { show.current = new m.Showcase(box.current!, st.settings.motion); setState('listo') } }).catch(() => live && setState('fallo')); return () => { live = false; show.current?.dispose(); show.current = null } }, [])
   useEffect(() => { if (state === 'listo') setTri(show.current!.show(f, d, bando, !!alt, livery).triangles) }, [state, bando, alt, livery, d])
   useEffect(() => { const el = box.current!, w = (e: WheelEvent) => { e.preventDefault(); show.current?.zoom(Math.exp(-e.deltaY * 0.0015)) }; el.addEventListener('wheel', w, { passive: false }); return () => el.removeEventListener('wheel', w) }, [])
@@ -28,6 +28,7 @@ export function Inspect({ f, d, side = 0, onClose }: { f: Faction; d: UnitDef; s
         {LIVERIES[f.id] && <Choice label="Colores" value={livery} onChange={v => st.setSettings({ liveries: { ...st.settings.liveries, [f.id]: v } })} options={LIVERIES[f.id].map(l => ({ v: l.id, name: l.name }))} />}
         <Choice<string> label="Bando" value={String(bando)} onChange={v => setBando(Number(v) as 0 | 1)} options={[{ v: '0', name: 'Poniente' }, { v: '1', name: 'Levante' }]} />
         {d.options.length > 0 && <Choice label="Equipo" value={alt} onChange={setAlt} options={[{ v: '', name: 'De serie' }, { v: 'x', name: 'Equipo especial' }]} />}
+        {st.settings.motion && <button className="btn" aria-pressed={walk} onClick={() => { show.current?.setWalk(!walk); setWalk(!walk) }}>{walk ? 'Parar' : 'Andar'}</button>}
         <p className="hint">Arrastra para girar y usa la rueda o dos dedos para acercarte.{tri > 0 && ` ${tri.toLocaleString('es-ES')} triángulos.`}</p>
       </footer>
     </dialog>

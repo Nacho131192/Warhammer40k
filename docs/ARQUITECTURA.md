@@ -54,6 +54,14 @@ La resolución interna baja sola hasta el 55 % si caen los fotogramas y se recup
 
 **Caché.** `public/sw.js` guarda los recursos con hash; las páginas se piden siempre primero a la red.
 
+## Equivalencias temporales
+
+`src/data/equivalencias.ts` añade a los nombres una comparación entre paréntesis («≈»). Se decora la facción al leerla, así que los datos originales no cambian. Se apaga en Opciones. Para retirarla, borra ese archivo y su uso en `storage.ts`.
+
+## Movimiento de las miniaturas
+
+Cada vértice lleva un hueso (`rig`: pivote, vaivén de tela y giro) y cada instancia, la intensidad del paso (`iAnim`). Todo se calcula en la GPU, también en las sombras. La infantería tiene hasta tres poses según la calidad.
+
 ## Campo de visión
 
 `src/engine/vision.ts` muestrea el tablero con `pointSight`, la misma función que usa el disparo, así que el dibujo no puede inventarse otra regla. `useVision.ts` lo calcula en tandas de 6 ms y guarda los 24 últimos resultados. La lista de enemigos se comprueba aparte con todas las figuras. La visión es de 360°: las reglas no tienen frente, y la placa de la peana es solo un adorno. El humo es visual y no afecta a las reglas.

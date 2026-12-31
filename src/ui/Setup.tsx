@@ -3,6 +3,7 @@ import { armyIssues, armyPoints, randomArmy } from '../engine/army'
 import { createGame, type SetupPlayer } from '../engine/game'
 import type { ArmyList, GameState, MandateId, PlayerState } from '../engine/types'
 import { boardFor, buildMap, MAP_DEFS, SCENARIOS } from '../data/maps'
+import { word } from '../data/equivalencias'
 import { MANDATES } from '../data/orders'
 import { LIVERIES } from '../render3d/liveries'
 import { account } from '../account'
@@ -78,7 +79,7 @@ export function Setup({ onStart }: { onStart: (s: GameState) => void }) {
                   {lists(side).map(a => <option key={a.id} value={a.id}>{a.name} ({armyPoints(f, a)} pts)</option>)}
                 </select>
               </label>
-              <fieldset className="mandates"><legend>Encargos: elige dos</legend>
+              <fieldset className="mandates"><legend>{word('Encargos')}: elige dos</legend>
                 {MANDATES.map(m => {
                   const on = side.mandates.includes(m.id)
                   return <label key={m.id}><input type="checkbox" checked={on} disabled={!on && side.mandates.length >= 2} onChange={() => set(i, { mandates: on ? side.mandates.filter(x => x !== m.id) : [...side.mandates, m.id] })} /><span><b>{m.name}.</b> {m.desc}</span></label>

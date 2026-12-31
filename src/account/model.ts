@@ -21,7 +21,7 @@ export function recordMatch(s: GameState, id: string, at: string): MatchRecord |
   const me = humans[0], foe = (1 - me) as PlayerId, dead = (p: PlayerId) => s.units.filter(u => u.owner === p && !u.figures.length)
   const colossus = (defId: string) => s.factions[s.players[foe].factionId].units.find(d => d.id === defId)?.tag === 'coloso'
   return {
-    id, at, vp: s.players[me].vp, rivalVp: s.players[foe].vp, faction: s.players[me].factionId, army: s.players[me].army?.name ?? '',
+    id, at, vp: s.players[me].vp, rivalVp: s.players[foe].vp, faction: s.players[me].factionId, army: (s.players[me].army?.name ?? '').replace(/ \(≈ [^)]*\)/g, '').slice(0, 80),
     result: humans.length === 2 ? 'local' : s.winner === 'empate' || s.winner === null ? 'empate' : s.winner === me ? 'victoria' : 'derrota',
     details: { rival: s.players[foe].factionId, level: s.players[foe].ai, scenario: s.scenario.id, map: s.map.id, points: s.players[me].army?.points ?? 0, rounds: s.round, kills: dead(foe).length, colossi: dead(foe).filter(u => colossus(u.defId)).length, lost: dead(me).length, wiped: s.units.filter(u => u.owner === foe).every(u => !u.figures.length) },
   }

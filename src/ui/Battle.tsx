@@ -5,6 +5,7 @@ import { ability, center, controller, defOf, effectsOf, factionOf, isBroken, isE
 import type { LogEntry, PlayerId, Unit } from '../engine/types'
 import { PHASES, TIDE_NAME } from '../data/glossary'
 import { shootingVolley } from '../engine/combat'
+import { plain, word } from '../data/equivalencias'
 import { MANDATES } from '../data/orders'
 import type { BoardRenderer } from '../render/types'
 import { BoardCanvas } from './BoardCanvas'
@@ -79,7 +80,7 @@ export function Battle({ session }: { session: Session }) {
         <Score s={s} p={0} onOpen={() => setPanel(panel === 'marcador' ? null : 'marcador')} />
         <div className="round">
           <div className="round-line"><b>{g.phase === 'despliegue' ? 'Despliegue' : wide ? `Ronda ${Math.max(1, g.round)} de ${g.maxRounds}` : `Ronda ${Math.max(1, g.round)}/${g.maxRounds}`}</b>{g.round > 0 && <span className="tide" data-t={tide(g)}>{wide ? TIDE_NAME[tide(g)] : TIDE_NAME[tide(g)].replace('Marea ', '').replace(/^./, c => c.toUpperCase())}{g.round < g.maxRounds && g.scenario.tide[g.round] !== tide(g) && <> → {TIDE_NAME[g.scenario.tide[g.round]].replace('Marea ', '').toLowerCase()}</>}</span>}</div>
-          {g.phase !== 'despliegue' && <ol className="phases">{PHASES.map(p => <li key={p.id} aria-current={p.id === g.phase ? 'step' : undefined}>{p.name}</li>)}</ol>}
+          {g.phase !== 'despliegue' && <ol className="phases">{PHASES.map(p => <li key={p.id} aria-current={p.id === g.phase ? 'step' : undefined}>{p.name}{(p as { eq?: string }).eq && <small> ({(p as { eq?: string }).eq})</small>}</li>)}</ol>}
         </div>
         <Score s={s} p={1} onOpen={() => setPanel(panel === 'marcador' ? null : 'marcador')} />
       </header>
@@ -117,9 +118,9 @@ function Score({ s, p, onOpen }: { s: Session; p: PlayerId; onOpen: () => void }
   return (
     <button className={`score side-${p}`} data-active={on} onClick={onOpen} title="Ver marcador">
       <Glyph g={f.glyph} s={30} />
-      <span className="score-name">{pl.name}<small>{on ? (pl.ai ? 'Pensando' : 'Le toca') : pl.ai ? 'IA' : 'Espera'}</small></span>
-      <span className="score-num"><b>{pl.vp}</b><small>PV</small></span>
-      <span className="score-num pm"><b>{pl.command}</b><small>PM</small></span>
+      <span className="score-name">{plain(pl.name)}{pl.name !== plain(pl.name) && <span className="eq">{pl.name.slice(plain(pl.name).length)}</span>}<small>{on ? (pl.ai ? 'Pensando' : 'Le toca') : pl.ai ? 'IA' : 'Espera'}</small></span>
+      <span className="score-num"><b>{pl.vp}</b><small>PV<span className="eq">{word('PV').slice(2)}</span></small></span>
+      <span className="score-num pm"><b>{pl.command}</b><small>PM<span className="eq">{word('PM').slice(2)}</span></small></span>
     </button>
   )
 }
@@ -134,8 +135,8 @@ function UnitPanel({ s, u, report, onPick, onEyes, onClose }: { s: Session; u: U
       <header className={`side-${u.owner}`}><div><h2>{u.name}</h2><p>{factionOf(g, u.owner).name}</p></div><button className="icon-btn" aria-label="Cerrar ficha" onClick={onClose}><Icon n="cerrar" /></button></header>
       <div className="unit-body">
         <div className="bars">
-          <div><span>Aguante</span><b>{hp} de {max}</b><div className="meter hp"><i style={{ width: `${(hp / max) * 100}%` }} /></div></div>
-          <div><span>Presión</span><b>{u.pressure} de {d.temple}</b><div className="pips" data-broken={broken}>{Array.from({ length: d.temple }, (_, i) => <i key={i} data-on={i < u.pressure} />)}</div></div>
+          <div><span>{word('Aguante')}</span><b>{hp} de {max}</b><div className="meter hp"><i style={{ width: `${(hp / max) * 100}%` }} /></div></div>
+          <div><span>{word('Presión')}</span><b>{u.pressure} de {d.temple}</b><div className="pips" data-broken={broken}>{Array.from({ length: d.temple }, (_, i) => <i key={i} data-on={i < u.pressure} />)}</div></div>
         </div>
         {state.length > 0 && <p className="state">{state.join(' · ')}</p>}
         <Stats d={{ ...d, move: d.move + (fx.move ?? 0), armor: d.armor + (fx.armor ?? 0) }} />
@@ -150,7 +151,7 @@ function UnitPanel({ s, u, report, onPick, onEyes, onClose }: { s: Session; u: U
 }
 function Orders({ s, u }: { s: Session; u: Unit }) {
   const g = s.state, list = ordersFor(g, u.owner).filter(o => o.phases.includes(g.phase))
-  return <div className="orders"><h3>Órdenes <span>{g.players[u.owner].command} PM</span></h3>{list.map(o => { const why = orderBlock(g, u, o); return <button key={o.id} disabled={!!why} onClick={() => s.act({ t: 'order', unit: u.id, order: o.id })}><b>{o.name}</b><i>{o.cost} PM</i><span>{why && u.orderId !== o.id ? why : u.orderId === o.id ? 'Activa esta ronda' : o.desc}</span></button> })}</div>
+  return <div className="orders"><h3>{word('Órdenes')} <span>{g.players[u.owner].command} PM</span></h3>{list.map(o => { const why = orderBlock(g, u, o); return <button key={o.id} disabled={!!why} onClick={() => s.act({ t: 'order', unit: u.id, order: o.id })}><b>{o.name}</b><i>{o.cost} PM</i><span>{why && u.orderId !== o.id ? why : u.orderId === o.id ? 'Activa esta ronda' : o.desc}</span></button> })}</div>
 }
 function Dock({ s, wide, unitOpen, onUnit }: { s: Session; wide: boolean; unitOpen: boolean; onUnit: () => void }) {
   const g = s.state, u = s.acting, info = s.targetInfo(), left = s.pending.length
@@ -249,7 +250,7 @@ function Scoreboard({ s }: { s: Session }) {
   return (
     <div className="scoreboard">
       <TideTable tide={g.scenario.tide} now={g.round} />
-      <h3>Fuentes</h3>
+      <h3>{word('Fuentes')}</h3>
       <ul>{g.fuentes.map(f => { const c = controller(g, f); return <li key={f.id}><span className={`dot ${c === null ? '' : `side-${c}`}`} />{f.name}<b>{f.value} PV</b><span>{c === null ? 'Sin dueño' : g.players[c].name}</span></li> })}</ul>
       <p className="hint">{g.scenario.desc}</p>
       {([0, 1] as const).map(p => <section key={p}><h3><span className={`dot side-${p}`} />{g.players[p].name}: {g.players[p].vp} PV</h3>
@@ -270,7 +271,7 @@ function Roster({ s, onPick }: { s: Session; onPick: (u: Unit) => void }) {
     })}</div>
   )
 }
-const initials = (n: string) => { const w = n.replace(/[«»]/g, '').split(' ').filter(x => x.length > 2 || /\d/.test(x)); return w.slice(0, 3).map(x => (/^\d/.test(x) ? x : x[0].toUpperCase())).join('') }
+const initials = (n: string) => { const w = plain(n).replace(/[«»]/g, '').split(' ').filter(x => x.length > 2 || /\d/.test(x)); return w.slice(0, 3).map(x => (/^\d/.test(x) ? x : x[0].toUpperCase())).join('') }
 /** Aviso breve al cambiar de fase o ronda; no bloquea la partida. */
 function PhaseBanner({ s }: { s: Session }) {
   const g = s.state, key = `${g.round}-${g.phase}`, prev = useRef(key), [text, setText] = useState<[string, string] | null>(null)
