@@ -3,6 +3,7 @@ import { ABILITY_TEXT, TAG_NAME, TRAIT_TEXT } from '../data/glossary'
 import type { Faction, UnitDef, Weapon } from '../engine/types'
 import { go } from './hooks'
 import { Icon } from './icons'
+import { InspectButton } from './Inspect'
 
 export function Page({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
   return (
@@ -50,6 +51,7 @@ export function UnitSheet({ f, d }: { f: Faction; d: UnitDef }) {
   return (
     <div className="sheet">
       <p className="blurb">{d.blurb}</p>
+      <InspectButton f={f} d={d} />
       <Stats d={d} />
       <WeaponTable list={ids.map(i => f.weapons.find(w => w.id === i)!)} />
       <Abilities d={d} />

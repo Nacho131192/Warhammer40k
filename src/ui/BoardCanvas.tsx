@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '../app/session'
-import { graphicsTier } from '../app/storage'
+import { graphicsTier, lowerTier } from '../app/storage'
 import { chargeChance, chargeNeed } from '../engine/game'
 import { defOf, moveOf, onTable, runOf, weaponOf } from '../engine/query'
+import type { SightLine, VisionField } from '../engine/vision'
 import type { Vec } from '../engine/types'
 import { CanvasBoard } from '../render/canvas2d'
 import type { BoardRenderer, Inset } from '../render/types'
@@ -11,7 +12,7 @@ import { useStore } from './hooks'
 type Mode = 'none' | 'tap' | 'pan' | 'pinch' | 'drag' | 'measure' | 'rotate'
 const TAP = (e: React.PointerEvent) => (e.pointerType === 'mouse' ? 5 : 10)
 
-export function BoardCanvas({ session: s, inset, api }: { session: Session; inset: Inset; api: React.RefObject<BoardRenderer | null> }) {
+export function BoardCanvas({ session: s, inset, api, vision, sights, eyes }: { session: Session; inset: Inset; api: React.RefObject<BoardRenderer | null>; vision: VisionField | null; sights: SightLine[]; eyes: string | null }) {
   const box = useRef<HTMLDivElement>(null), st = useStore(), tier = graphicsTier(st.settings.graphics)
   const [hoverId, setHover] = useState<string | null>(null)
   const [ready, setReady] = useState(0), [failed, setFailed] = useState(false), [load, setLoad] = useState(0)
@@ -38,7 +39,7 @@ export function BoardCanvas({ session: s, inset, api }: { session: Session; inse
       if (live) mount(b)
     }).catch(() => flat('Este dispositivo no puede mostrar el 3D. Se usa la carta.'))
     const wheel = (e: WheelEvent) => { e.preventDefault(); const b = el.getBoundingClientRect(); r?.zoom(Math.exp(-e.deltaY * 0.0015), e.clientX - b.left, e.clientY - b.top) }
-    const lost = () => flat('Se ha perdido el contexto gráfico. Se usa la carta.')
+    const lost = () => { if (!live) return; const next = lowerTier(kind); if (next === 'carta') return flat('Se ha perdido el contexto gráfico. Se usa la carta.'); s.say('La gráfica no ha aguantado esta calidad. Se baja un nivel.'); st.setSettings({ graphics: next }) }
     el.addEventListener('wheel', wheel, { passive: false }); el.addEventListener('gl-lost', lost)
     return () => { live = false; off(); el.removeEventListener('wheel', wheel); el.removeEventListener('gl-lost', lost); r?.destroy(); api.current = null }
   }, [s, kind])
@@ -60,9 +61,10 @@ export function BoardCanvas({ session: s, inset, api }: { session: Session; inse
     api.current?.setScene({
       state: s.state, selectedId: s.selectedId, targetId: s.targetId, hoverId, ready: new Set(phase === 'despliegue' ? [] : s.pending.map(x => x.id)), targets,
       reach: u && phase === 'maniobra' && !u.reserve ? { field: s.fieldFor(u), walk: moveOf(s.state, u), run: runOf(s.state, u) } : null,
-      ranges: guns, ghost: s.ghost, measure: s.measure, motion: st.settings.motion, livery,
+      ranges: guns, ghost: s.ghost, measure: s.measure, motion: st.settings.motion, livery, vision, sights,
     })
-  }, [s.version, hoverId, st.settings.motion, ready])
+  }, [s.version, hoverId, st.settings.motion, ready, vision, sights, livery.join()])
+  useEffect(() => { api.current?.setEyes(eyes) }, [eyes, ready])
 
   const at = (e: React.PointerEvent) => { const b = box.current!.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top } }
   const board = (p: { x: number; y: number }): Vec => api.current!.toBoard(p.x, p.y)
@@ -77,6 +79,7 @@ export function BoardCanvas({ session: s, inset, api }: { session: Session; inse
     if (pts.current.size === 2) { mode.current = 'pinch'; if (s.ghost && !s.ghost.pinned) s.clearHover(); return }
     if (e.button === 2 || e.button === 1) { mode.current = 'rotate'; return }
     const b = board(p), act = s.acting
+    if (eyes) { mode.current = 'tap'; return }
     if (s.measuring) { mode.current = 'measure'; s.setMeasure({ a: b, b }); return }
     // Arrastrar la unidad activa (o su silueta) la mueve; arrastrar el fondo desplaza la vista.
     const onGhost = act && s.ghost?.ok && s.ghost.spots.some(q => Math.hypot(q.x - b.x, q.y - b.y) <= defOf(s.state, act).radius + slop(e))
@@ -91,7 +94,7 @@ export function BoardCanvas({ session: s, inset, api }: { session: Session; inse
       if (e.pointerType !== 'mouse') return
       const h = r.pick(p.x, p.y) ?? s.unitAt(board(p))?.id ?? null
       if (h !== hoverId) setHover(h)
-      if (s.measuring) return
+      if (s.measuring || eyes) return
       if (h && h !== s.selectedId) s.clearHover(); else s.preview(board(p), false)
       return
     }

@@ -1,6 +1,9 @@
 import type { Faction } from '../engine/types'
 const P = {
   atras: 'M15 5l-7 7 7 7', deshacer: 'M9 7L4 12l5 5M4 12h10a6 6 0 010 12', regla: 'M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2', encajar: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  ojo: 'M2 12c4-7 16-7 20 0-4 7-16 7-20 0M12 9a3 3 0 100 6 3 3 0 000-6',
+  visor: 'M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4M12 8v8M8 12h8',
+  lupa: 'M10.500 4a6.500 6.500 0 100 13 6.500 6.500 0 000-13M15.500 15.500L21 21',
   audio: 'M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11',
   mudo: 'M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6',
   camara: 'M12 3v5M12 16v5M3 12h5M16 12h5M12 9a3 3 0 100 6 3 3 0 000-6',
@@ -17,6 +20,8 @@ const G: Record<Faction['glyph'], string> = {
   vela: 'M23 6v28M23 6c12 7 16 16 16 25H23M23 12c-7 5-11 12-12 19h12M7 37h34l-5 6H12z',
   coral: 'M24 44V22M24 30c-9 0-12-5-12-13M24 26c8 0 12-4 12-11M24 22c0-6-3-8-3-15M12 24c-4 0-6-3-6-7M36 21c4 0 6-2 6-6M17 13V8M31 17V9',
   ancla: 'M24 14v29M24 14a4.500 4.500 0 100-9 4.500 4.500 0 000 9M15 20h18M8 29c1 9 8 14 16 14s15-5 16-14M8 29l-3 5M8 29l5 4M40 29l3 5M40 29l-5 4',
+  faro: 'M18 20h12l4 23H14zM16 20h16M19 20v-9h10v9M17 11h14l-7-6zM8 8l6 4M40 8l-6 4M6 17h7M42 17h-7M17 30h14',
+  meridiano: 'M24 6a18 18 0 100 36 18 18 0 000-36M24 2v44M24 6c-9 8-9 28 0 36M24 6c9 8 9 28 0 36M6 24h36',
   rosa: 'M24 4l5 15 15 5-15 5-5 15-5-15-15-5 15-5zM24 4v40M4 24h40',
 }
 export function Glyph({ g, s = 48 }: { g: Faction['glyph']; s?: number }) {

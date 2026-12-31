@@ -27,7 +27,7 @@ La interfaz habla con el tablero mediante `BoardRenderer` (`src/render/types.ts`
 - `src/render/canvas2d.ts`: carta náutica 2D. Es también el recurso si WebGL falla o se pierde.
 - `src/render3d/`: Three.js, en un paquete aparte que solo se descarga si se usa.
   - `kit.ts`: piezas con aristas achaflanadas y material PBR único (color, metal, rugosidad, emisión y desgaste por vértice).
-  - `models.ts`: 32 miniaturas en tres niveles de detalle, con torretas articuladas. `liveries.ts`: esquemas de color.
+  - `models.ts`: 48 miniaturas en cuatro niveles de detalle, con torretas articuladas. `liveries.ts`: esquemas de color.
   - `terrain.ts`: suelo húmedo, canales y escenografía. Las alturas son solo visuales.
   - `fx.ts`: ceniza, humo, ondas, columnas de energía, dados, oclusión ambiental y etalonaje.
   - `table.ts`: mesa de guerra, objetos de campaña, faroles, cielo y horizonte. Usa seis texturas WebP (80 KB) generadas desde `arte/mesa.tx.js`.
@@ -46,10 +46,19 @@ La interfaz habla con el tablero mediante `BoardRenderer` (`src/render/types.ts`
 | Medio | 1,5× | 1536 px | Sí | Sí | No |
 | Alto | 1,75× | 2560 px | Sí | Sí | Resplandor, etalonaje y antialias 4× |
 | Ultra | 2× | 4096 px | Sí | Sí | Lo anterior y oclusión ambiental |
+| Máximo | 3×, con sobremuestreo de 1,5 | 8192 px | Sí | Sí | Lo anterior con más muestras |
+
+Cada calidad tiene un tope de megapíxeles. Si se pierde el contexto gráfico, se baja un nivel antes de recurrir a la carta 2D.
 
 La resolución interna baja sola hasta el 55 % si caen los fotogramas y se recupera después. `__board.benchmark()` mide el coste por fotograma en modo desarrollo.
 
 **Caché.** `public/sw.js` guarda los recursos con hash; las páginas se piden siempre primero a la red.
+
+## Campo de visión
+
+`src/engine/vision.ts` muestrea el tablero con `pointSight`, la misma función que usa el disparo, así que el dibujo no puede inventarse otra regla. `useVision.ts` lo calcula en tandas de 6 ms y guarda los 24 últimos resultados. La lista de enemigos se comprueba aparte con todas las figuras. La visión es de 360°: las reglas no tienen frente, y la placa de la peana es solo un adorno. El humo es visual y no afecta a las reglas.
+
+La vista subjetiva es la misma escena con otra cámara (`setEyes`, `look` y `eyesInfo` en `BoardRenderer`).
 
 ## Audio
 

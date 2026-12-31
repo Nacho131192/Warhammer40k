@@ -39,7 +39,7 @@ export function parseFaction(text: string, reserved: string[]): { faction?: Fact
 
   for (const k of ['id', 'name', 'motto', 'blurb', 'style']) str(j, k, 'Facción')
   if (reserved.includes(j.id as string)) e(`El identificador «${String(j.id)}» pertenece a una facción incluida.`)
-  if (!['muro', 'vela', 'coral', 'ancla', 'rosa'].includes(j.glyph as string)) j.glyph = 'rosa'
+  if (!['muro', 'vela', 'coral', 'ancla', 'faro', 'meridiano', 'rosa'].includes(j.glyph as string)) j.glyph = 'rosa'
   if (isObj(j.trait)) { str(j.trait, 'name', 'Rasgo'); str(j.trait, 'desc', 'Rasgo'); passives(j.trait, 'Rasgo') } else e('Falta «trait».')
   const docs = arr(j, 'doctrines', 'Facción'); uniq(docs, 'Doctrinas')
   if (!docs.length) e('Hace falta al menos una doctrina.')

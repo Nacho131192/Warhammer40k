@@ -2,6 +2,7 @@
 import { center, controller, defOf, FUENTE_RANGE, isBroken, onTable, tide } from '../engine/query'
 import { dist } from '../engine/geometry'
 import type { GameEvent, GameMap, GameState, Vec } from '../engine/types'
+import { paintVision } from './visionPaint'
 import { isoSegments, relief } from './contours'
 import { figurePos, makeMove, type MoveAnim } from './anim'
 import type { BoardRenderer, BoardScene, Inset } from './types'
@@ -77,6 +78,9 @@ export class CanvasBoard implements BoardRenderer {
   toScreen(p: Vec): Vec { return this.px(p) }
   pick(): string | null { return null }
   rotate() { /* la carta 2D no gira */ }
+  setEyes() { /* solo en 3D */ }
+  look() { /* solo en 3D */ }
+  eyesInfo() { return null }
   toggleTop() { this.fit() }
   focus(p: Vec, force = false) {
     const q = this.px(p), i = this.inset, x0 = i.left + 40, x1 = this.w - i.right - 40, y0 = i.top + 40, y1 = this.h - i.bottom - 40
@@ -139,6 +143,7 @@ export class CanvasBoard implements BoardRenderer {
     this.drawTerrain(s)
     if (s.phase === 'despliegue') this.drawZones(s)
     this.drawFuentes(s)
+    if (sc.vision) { this.g.save(); this.g.beginPath(); this.g.rect(0, 0, s.map.w, s.map.h); this.g.clip(); paintVision(this.g, sc.vision); this.g.restore() }
     if (sc.reach) this.drawReach(sc)
     this.drawRanges(sc)
     this.drawUnits(sc, now)

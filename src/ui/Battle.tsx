@@ -12,6 +12,10 @@ import { go, useMedia, useSession, useStore } from './hooks'
 import { Glyph, Icon, type IconName } from './icons'
 import { Abilities, Stats, WeaponTable } from './parts'
 import { play } from '../app/audio'
+import type { SightLine } from '../engine/vision'
+import { EyesHud, SightList } from './EyesHud'
+import { InspectButton } from './Inspect'
+import { useVision } from './useVision'
 import { Slider } from './Options'
 import { TideTable } from './Setup'
 
@@ -21,7 +25,13 @@ export function Battle({ session }: { session: Session }) {
   const s = useSession(session), wide = useMedia('(min-width: 1000px)'), api = useRef<BoardRenderer | null>(null)
   const [panel, setPanel] = useState<Panel>(null), [unitOpen, setUnitOpen] = useState(false)
   const top = useRef<HTMLElement>(null), dock = useRef<HTMLElement>(null), [inset, setInset] = useState({ top: 60, bottom: 120, left: 0, right: 0 })
-  const g = s.state, sel = s.selected, st = useStore()
+  const g = s.state, sel = s.selected, st = useStore(), flat = st.settings.graphics === 'carta'
+  const [eyes, setEyes] = useState<string | null>(null), [vision, setVision] = useState(false)
+  const alive = (id: string | null) => !!id && g.units.some(u => u.id === id && onTable(u)), watcher = eyes && alive(eyes) ? eyes : null
+  const sight = useVision(s, watcher ?? s.selectedId, vision || !!watcher)
+  // Si la unidad cae o termina la partida, la cámara vuelve sola a la mesa.
+  useEffect(() => { if (eyes && (!alive(eyes) || g.phase === 'fin' || flat)) setEyes(null) }, [s.version, flat])
+  const enterEyes = () => { if (watcher) return setEyes(null); const u = sel && onTable(sel) ? sel : g.units.find(x => x.owner === g.active && onTable(x)); if (u) { setEyes(u.id); setUnitOpen(false) } }
   useEffect(() => { session.start(); return () => session.stop() }, [session])
   // La cámara acompaña a la IA cuando actúa fuera de la vista.
   useEffect(() => session.onFx((ev, before, after) => {
@@ -39,7 +49,9 @@ export function Battle({ session }: { session: Session }) {
       if (/INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName) || e.ctrlKey && e.key !== 'z' || e.metaKey || e.altKey) return
       const onBtn = (e.target as HTMLElement).tagName === 'BUTTON'
       const k = e.key.toLowerCase()
-      if (k === 'escape') s.cancel()
+      if (k === 'escape') { if (watcher) setEyes(null); else s.cancel() }
+      else if (k === 'l') setVision(v => !v)
+      else if (k === 'o' && !flat) enterEyes()
       else if (k === 'enter' && !onBtn) s.confirm()
       else if (k === 'tab' && !onBtn && s.pending.length) { e.preventDefault(); s.cycle(e.shiftKey ? -1 : 1) }
       else if (k === 'n') s.cycle()
@@ -55,13 +67,14 @@ export function Battle({ session }: { session: Session }) {
       else return
     }
     addEventListener('keydown', key); return () => removeEventListener('keydown', key)
-  }, [s])
+  }, [s, watcher, sel, flat, s.version])
   const toggleMeasure = () => { s.measuring = !s.measuring; s.measure = null; s.select(s.selectedId) }
   const info = s.targetInfo()
   const showUnit = sel && (wide || unitOpen)
   return (
-    <main className="battle" data-phase={g.phase}>
-      <BoardCanvas session={s} inset={inset} api={api} />
+    <main className="battle" data-phase={g.phase} data-eyes={!!watcher}>
+      <BoardCanvas session={s} inset={inset} api={api} vision={vision && !watcher ? sight.field : null} sights={sight.report} eyes={watcher} />
+      {watcher && <EyesHud s={s} id={watcher} api={api} report={sight.report} onExit={() => setEyes(null)} onTop={() => { setEyes(null); api.current?.toggleTop() }} />}
       <header className="topbar" ref={top}>
         <Score s={s} p={0} onOpen={() => setPanel(panel === 'marcador' ? null : 'marcador')} />
         <div className="round">
@@ -75,6 +88,8 @@ export function Battle({ session }: { session: Session }) {
         <Tool icon="regla" label="Medir (M)" on={s.measuring} onClick={toggleMeasure} />
         <Tool icon="encajar" label="Ver todo el tablero (F)" onClick={() => api.current?.fit()} />
         {st.settings.graphics !== 'carta' && <Tool icon="camara" label="Vista cenital (V)" onClick={() => api.current?.toggleTop()} />}
+        <Tool icon="ojo" label="Campo de visión (L)" on={vision} onClick={() => { if (!vision && !s.selectedId) s.say('Elige una unidad para ver su campo de visión'); setVision(!vision) }} />
+        {!flat && <Tool icon="visor" label="Ojos de la unidad (O)" on={!!watcher} onClick={enterEyes} />}
         <Tool icon="registro" label="Registro de combate" on={panel === 'registro'} onClick={() => setPanel(panel === 'registro' ? null : 'registro')} />
         <Tool icon={st.settings.sound ? 'audio' : 'mudo'} label="Sonido (S silencia)" on={panel === 'sonido'} onClick={() => setPanel(panel === 'sonido' ? null : 'sonido')} />
       </div>
@@ -82,7 +97,7 @@ export function Battle({ session }: { session: Session }) {
       <div className="left-col">
       {wide && info && <ForecastBox s={s} info={info} />}
       {wide && !showUnit && s.tray.length > 0 && <DiceTray key={g.logN} s={s} />}
-      {showUnit && <aside className="unit-panel" aria-label="Unidad seleccionada"><UnitPanel s={s} u={sel} onClose={() => (wide ? s.select(g.phase === 'despliegue' ? s.selectedId : null) : setUnitOpen(false))} /></aside>}
+      {showUnit && <aside className="unit-panel" aria-label="Unidad seleccionada"><UnitPanel s={s} u={sel} report={vision ? sight.report : []} onPick={id => { const u = g.units.find(x => x.id === id); if (u) api.current?.focus(center(u), true) }} onEyes={flat || !onTable(sel) ? undefined : enterEyes} onClose={() => (wide ? s.select(g.phase === 'despliegue' ? s.selectedId : null) : setUnitOpen(false))} /></aside>}
       </div>
       {panel && <aside className="side-panel" aria-label={PANEL_NAME[panel]}><header><h2>{PANEL_NAME[panel]}</h2><button className="icon-btn" aria-label="Cerrar" onClick={() => setPanel(null)}><Icon n="cerrar" /></button></header>{panel === 'registro' ? <Log s={s} /> : panel === 'marcador' ? <Scoreboard s={s} /> : <SoundPanel />}</aside>}
       <section className="dock" ref={dock}>
@@ -108,7 +123,7 @@ function Score({ s, p, onOpen }: { s: Session; p: PlayerId; onOpen: () => void }
     </button>
   )
 }
-function UnitPanel({ s, u, onClose }: { s: Session; u: Unit; onClose: () => void }) {
+function UnitPanel({ s, u, report, onPick, onEyes, onClose }: { s: Session; u: Unit; report: SightLine[]; onPick: (id: string) => void; onEyes?: () => void; onClose: () => void }) {
   const g = s.state, d = defOf(g, u), counts: Record<string, number> = {}, fx = effectsOf(g, u)
   for (const f of u.figures) for (const w of f.weapons) counts[w] = (counts[w] ?? 0) + 1
   const hp = u.figures.reduce((n, f) => n + f.hp, 0), max = u.startCount * d.hp, broken = isBroken(g, u)
@@ -124,6 +139,8 @@ function UnitPanel({ s, u, onClose }: { s: Session; u: Unit; onClose: () => void
         </div>
         {state.length > 0 && <p className="state">{state.join(' · ')}</p>}
         <Stats d={{ ...d, move: d.move + (fx.move ?? 0), armor: d.armor + (fx.armor ?? 0) }} />
+        <div className="row-actions">{onEyes && <button className="btn" onClick={onEyes}><Icon n="visor" />Ver con sus ojos</button>}<InspectButton f={factionOf(g, u.owner)} d={d} side={u.owner} /></div>
+        <SightList s={s} report={report} onPick={onPick} />
         {mine && <Orders s={s} u={u} />}
         <WeaponTable list={Object.keys(counts).map(id => weaponOf(g, u.owner, id))} counts={counts} />
         <Abilities d={d} />

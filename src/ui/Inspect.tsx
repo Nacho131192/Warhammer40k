@@ -1,0 +1,39 @@
+import { useEffect, useRef, useState } from 'react'
+import type { Faction, UnitDef } from '../engine/types'
+import { LIVERIES } from '../render3d/liveries'
+import type { Showcase } from '../render3d/showcase'
+import { useStore } from './hooks'
+import { Icon } from './icons'
+import { Choice } from './parts'
+
+/** Escaparate de una miniatura a pantalla completa. */
+export function Inspect({ f, d, side = 0, onClose }: { f: Faction; d: UnitDef; side?: 0 | 1; onClose: () => void }) {
+  const st = useStore(), box = useRef<HTMLDivElement>(null), dlg = useRef<HTMLDialogElement>(null), show = useRef<Showcase | null>(null), pts = useRef(new Map<number, { x: number; y: number }>())
+  const [bando, setBando] = useState<0 | 1>(side), [alt, setAlt] = useState(''), [tri, setTri] = useState(0), [state, setState] = useState<'carga' | 'listo' | 'fallo'>('carga'), livery = st.settings.liveries[f.id] ?? 'base'
+  useEffect(() => { dlg.current?.showModal(); let live = true; import('../render3d/showcase').then(m => { if (live) { show.current = new m.Showcase(box.current!, st.settings.motion); setState('listo') } }).catch(() => live && setState('fallo')); return () => { live = false; show.current?.dispose(); show.current = null } }, [])
+  useEffect(() => { if (state === 'listo') setTri(show.current!.show(f, d, bando, !!alt, livery).triangles) }, [state, bando, alt, livery, d])
+  useEffect(() => { const el = box.current!, w = (e: WheelEvent) => { e.preventDefault(); show.current?.zoom(Math.exp(-e.deltaY * 0.0015)) }; el.addEventListener('wheel', w, { passive: false }); return () => el.removeEventListener('wheel', w) }, [])
+  const move = (e: React.PointerEvent) => {
+    const p = pts.current.get(e.pointerId); if (!p) return
+    const others = [...pts.current].filter(([k]) => k !== e.pointerId).map(x => x[1])
+    if (others.length) { const o = others[0], a = Math.hypot(p.x - o.x, p.y - o.y), b = Math.hypot(e.clientX - o.x, e.clientY - o.y); if (a > 0) show.current?.zoom(b / a) } else show.current?.turn(e.clientX - p.x, e.clientY - p.y)
+    p.x = e.clientX; p.y = e.clientY
+  }
+  const up = (e: React.PointerEvent) => { pts.current.delete(e.pointerId) }
+  return (
+    <dialog ref={dlg} className="inspect" aria-label={`Miniatura de ${d.name}`} onClose={onClose}>
+      <header><div><h2>{d.name}</h2><p>{d.blurb}</p></div><button className="icon-btn" aria-label="Cerrar" onClick={() => dlg.current?.close()}><Icon n="cerrar" /></button></header>
+      <div className="stage" ref={box} onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY }) }} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>{state !== 'listo' && <p>{state === 'fallo' ? 'Este dispositivo no puede mostrar la miniatura en 3D.' : 'Sacando la miniatura de la caja…'}</p>}</div>
+      <footer>
+        {LIVERIES[f.id] && <Choice label="Colores" value={livery} onChange={v => st.setSettings({ liveries: { ...st.settings.liveries, [f.id]: v } })} options={LIVERIES[f.id].map(l => ({ v: l.id, name: l.name }))} />}
+        <Choice<string> label="Bando" value={String(bando)} onChange={v => setBando(Number(v) as 0 | 1)} options={[{ v: '0', name: 'Poniente' }, { v: '1', name: 'Levante' }]} />
+        {d.options.length > 0 && <Choice label="Equipo" value={alt} onChange={setAlt} options={[{ v: '', name: 'De serie' }, { v: 'x', name: 'Equipo especial' }]} />}
+        <p className="hint">Arrastra para girar y usa la rueda o dos dedos para acercarte.{tri > 0 && ` ${tri.toLocaleString('es-ES')} triángulos.`}</p>
+      </footer>
+    </dialog>
+  )
+}
+export function InspectButton({ f, d, side }: { f: Faction; d: UnitDef; side?: 0 | 1 }) {
+  const [on, set] = useState(false)
+  return <><button className="btn inspect-btn" onClick={() => set(true)}><Icon n="lupa" />Ver miniatura</button>{on && <Inspect f={f} d={d} side={side} onClose={() => set(false)} />}</>
+}

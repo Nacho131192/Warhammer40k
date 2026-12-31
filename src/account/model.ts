@@ -40,7 +40,7 @@ export function stats(all: MatchRecord[]): Stats {
 export interface Medal { id: string; name: string; desc: string; goal: number; have: number; at: string | null }
 /** Las medallas se calculan del historial: no hay nada que sincronizar ni que pueda contradecirlo. */
 export function medals(all: MatchRecord[]): Medal[] {
-  const m = byDate(all), won = (x: MatchRecord) => x.result === 'victoria', own = ['dique', 'sal', 'coro', 'flota']
+  const m = byDate(all), won = (x: MatchRecord) => x.result === 'victoria', own = ['dique', 'sal', 'coro', 'flota', 'faro', 'meridiano']
   const count = (id: string, name: string, desc: string, goal: number, value: (x: MatchRecord, soFar: MatchRecord[]) => number): Medal => {
     let have = 0, at: string | null = null
     m.forEach((x, i) => { have += value(x, m.slice(0, i)); if (!at && have >= goal) at = x.at })
@@ -57,7 +57,7 @@ export function medals(all: MatchRecord[]): Medal[] {
     count('arrasar', 'Tierra quemada', 'Aniquila al ejército rival.', 1, x => +(won(x) && x.details.wiped)),
     count('intacta', 'Todos a bordo', 'Gana sin perder ninguna unidad.', 1, x => +(won(x) && x.details.lost === 0)),
     count('justa', 'Por una brazada', 'Gana por 2 PV o menos.', 1, x => +(won(x) && !x.details.wiped && x.vp - x.rivalVp <= 2)),
-    count('cuatro', 'Cuatro mareas', 'Gana con las cuatro potencias.', 4, (x, soFar) => +(won(x) && own.includes(x.faction) && !soFar.some(y => won(y) && y.faction === x.faction))),
+    count('cuatro', 'Cuatro mareas', 'Gana con cuatro potencias distintas.', 4, (x, soFar) => +(won(x) && own.includes(x.faction) && !soFar.some(y => won(y) && y.faction === x.faction))),
     count('caudal', 'Caudal', 'Suma 500 puntos de victoria.', 500, x => (x.result === 'local' ? 0 : x.vp)),
   ]
 }

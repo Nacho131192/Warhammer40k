@@ -2,6 +2,12 @@
 import * as THREE from 'three'
 import type { GameMap } from '../engine/types'
 import acA from './tex/acero_albedo.webp'
+import acAh from './tex/acero_albedo_hd.webp'
+import acNh from './tex/acero_normal_hd.webp'
+import acOh from './tex/acero_orm_hd.webp'
+import maAh from './tex/madera_albedo_hd.webp'
+import maNh from './tex/madera_normal_hd.webp'
+import maOh from './tex/madera_orm_hd.webp'
 import acN from './tex/acero_normal.webp'
 import acO from './tex/acero_orm.webp'
 import maA from './tex/madera_albedo.webp'
@@ -16,14 +22,14 @@ const DECK = -30
 /* ---------- Texturas ---------- */
 export interface TableMaterials { wood: THREE.MeshStandardMaterial; steel: THREE.MeshStandardMaterial; deck: THREE.MeshStandardMaterial }
 /** Las texturas se piden una sola vez. Si alguna falla, queda el color liso y la partida sigue. */
-export async function tableMaterials(full: boolean, aniso: number): Promise<TableMaterials> {
+export async function tableMaterials(full: boolean, aniso: number, hd = false): Promise<TableMaterials> {
   const L = new THREE.TextureLoader()
   const get = async (url: string, color: boolean, rep: number) => { try { const t = await L.loadAsync(url); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.setScalar(rep); t.anisotropy = aniso; if (color) t.colorSpace = THREE.SRGBColorSpace; return t } catch { return null } }
   const mk = async (a: string, n: string, o: string, rep: number, tint: string) => {
     const [A, N, O] = await Promise.all([get(a, true, rep), full ? get(n, false, rep) : null, full ? get(o, false, rep) : null])
     return new THREE.MeshStandardMaterial({ color: tint, map: A, normalMap: N, roughnessMap: O, metalnessMap: O, aoMap: O, metalness: O ? 1 : 0.2, roughness: O ? 1 : 0.7 })
   }
-  const [wood, steel, deck] = await Promise.all([mk(maA, maN, maO, 1 / 15, '#b99f88'), mk(acA, acN, acO, 1 / 7, '#c3c0ba'), mk(acA, acN, acO, 1 / 26, '#565a5c')])
+  const [wood, steel, deck] = await Promise.all([hd ? mk(maAh, maNh, maOh, 1 / 15, '#b99f88') : mk(maA, maN, maO, 1 / 15, '#b99f88'), hd ? mk(acAh, acNh, acOh, 1 / 7, '#c3c0ba') : mk(acA, acN, acO, 1 / 7, '#c3c0ba'), mk(acA, acN, acO, 1 / 26, '#565a5c')])
   return { wood, steel, deck }
 }
 export function disposeTable(t: TableMaterials) { for (const m of Object.values(t) as THREE.MeshStandardMaterial[]) { for (const x of new Set([m.map, m.normalMap, m.roughnessMap])) x?.dispose(); m.dispose() } }

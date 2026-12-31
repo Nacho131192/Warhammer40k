@@ -3,7 +3,7 @@ import { BUILTIN } from '../data/factions'
 import { SCENARIOS } from '../data/maps'
 import { packToJson, parsePack, type Pack } from '../engine/pack'
 
-export type Graphics = 'auto' | 'carta' | 'bajo' | 'medio' | 'alto' | 'ultra'
+export type Graphics = 'auto' | 'carta' | 'bajo' | 'medio' | 'alto' | 'ultra' | 'maximo'
 export interface Settings { speed: 'lenta' | 'normal' | 'rapida'; sound: boolean; volume: number; music: number; confirmEnd: boolean; motion: boolean; textScale: number; graphics: Graphics; liveries: Record<string, string> }
 export const DEFAULTS: Settings = {
   speed: 'normal', sound: true, volume: 0.6, music: 0.4, confirmEnd: true, textScale: 1, graphics: 'auto', liveries: {},
@@ -15,6 +15,8 @@ export function graphicsTier(g: Graphics): Exclude<Graphics, 'auto'> {
   const touch = matchMedia('(pointer: coarse)').matches, cores = navigator.hardwareConcurrency ?? 4
   return touch ? (cores >= 6 ? 'medio' : 'bajo') : cores >= 8 ? 'alto' : 'medio'
 }
+/** Escalón inferior al que se baja si el equipo no aguanta el actual. */
+export const lowerTier = (g: Exclude<Graphics, 'auto'>): Exclude<Graphics, 'auto'> => (['carta', 'carta', 'bajo', 'medio', 'alto', 'ultra'] as const)[['carta', 'bajo', 'medio', 'alto', 'ultra', 'maximo'].indexOf(g)]
 const K = { settings: 'bajamar.ajustes', armies: 'bajamar.ejercitos', factions: 'bajamar.facciones', packs: 'bajamar.paquetes', game: 'bajamar.partida' }
 function read<T>(k: string, fallback: T): T {
   try { const v = localStorage.getItem(k); return v ? (JSON.parse(v) as T) : fallback } catch { return fallback }

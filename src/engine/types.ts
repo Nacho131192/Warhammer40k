@@ -55,7 +55,7 @@ export interface OrderDef {
 export interface Doctrine { id: string; name: string; desc: string; passives: Passive[] }
 export interface Faction {
   id: string; name: string; motto: string; blurb: string; style: string
-  glyph: 'muro' | 'vela' | 'coral' | 'ancla' | 'rosa'
+  glyph: 'muro' | 'vela' | 'coral' | 'ancla' | 'faro' | 'meridiano' | 'rosa'
   trait: { name: string; desc: string; passives: Passive[] }
   doctrines: Doctrine[]; orders: OrderDef[]
   weapons: Weapon[]; units: UnitDef[]

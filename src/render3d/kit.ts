@@ -118,20 +118,24 @@ float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
 vec3 bumpN(vec3 n, vec3 pos, float h, float k){ vec3 dx = dFdx(pos), dy = dFdy(pos); vec3 r1 = cross(dy, n), r2 = cross(n, dx); float d = dot(dx, r1); vec3 g = sign(d) * (dFdx(h) * r1 + dFdy(h) * r2); return normalize(abs(d) * n - k * g + 1e-9 * n); }
 `
 /** Material único de los modelos. Con `fine` añade suciedad, desgaste de aristas, microrrelieve y contraluz. */
-export function kitMaterial(opts: THREE.MeshStandardMaterialParameters = {}, fine = true): THREE.MeshStandardMaterial {
+export function kitMaterial(opts: THREE.MeshStandardMaterialParameters = {}, fine = true, micro = false): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1, ...opts })
-  m.customProgramCacheKey = () => `kit-${fine}`
+  m.customProgramCacheKey = () => `kit-${fine}-${micro}`
   m.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 pbr;\nvarying vec4 vPbr; varying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPbr = pbr; vObj = position;')
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vPbr; varying vec3 vObj; float kGrime = .5; float kWear = 0.;\n${fine ? NOISE : ''}`)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vPbr; varying vec3 vObj; float kGrime = .5; float kWear = 0.; float kBump = .5;\n${fine ? NOISE : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${fine ? `
         kGrime = n3(vObj * 3.1) * .6 + n3(vObj * 11.) * .4;
+        ${micro ? `// Microdetalle calculado en el momento: nítido a cualquier distancia. Se apaga antes de ser menor que un píxel para no parpadear.
+        float fw = length(fwidth(vObj)), m1 = 1. - smoothstep(.012, .035, fw), m2 = 1. - smoothstep(.004, .012, fw);
+        float scr = smoothstep(.62, .8, n3(vec3(vObj.x * 14., vObj.y * 70., vObj.z * 14.))) * m1; kGrime = mix(kGrime, n3(vObj * 34.), .22 * m1) + (n3(vObj * 95.) - .5) * .16 * m2; diffuseColor.rgb *= 1. - scr * .16 * (1. - vPbr.z);` : ''}
+        kBump = ${micro ? 'n3(vObj * 3.1) * .7 + n3(vObj * 26.) * .06 * m1 - scr * .05' : 'kGrime'};
         diffuseColor.rgb *= mix(.66, 1.14, smoothstep(.22, .72, kGrime));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.17, .075, .035), vPbr.x * smoothstep(.6, .8, n3(vObj * 4.7 + 9.)) * .55);
         kWear = vPbr.w * smoothstep(.34, .58, n3(vObj * 7.3 + 3.)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.56, .55, .5), kWear * .8);` : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.5), vPbr.w * .4);'}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * vPbr.y + (.5 - kGrime) * .3 - kWear * .25, .08, 1.);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = max(metalness * vPbr.x, kWear * .8);')
-      .replace('#include <normal_fragment_maps>', fine ? 'normal = bumpN(normal, -vViewPosition, kGrime, .035);' : '')
+      .replace('#include <normal_fragment_maps>', fine ? 'normal = bumpN(normal, -vViewPosition, kBump, .035);' : '')
       .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * vPbr.z;\n${fine ? 'totalEmissiveRadiance += vec3(.32, .42, .5) * pow(1. - max(dot(normalize(vViewPosition), normal), 0.), 3.5) * .22;' : ''}`)
   }
   return m

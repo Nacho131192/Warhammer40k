@@ -1,6 +1,7 @@
 /** Contrato entre la interfaz y el dibujo del tablero. Un renderizador 3D solo tiene que cumplir esto. */
-import type { GameEvent, GameState, Vec } from '../engine/types'
+import type { GameEvent, GameState, TerrainKind, Vec } from '../engine/types'
 import type { MoveField } from '../engine/movement'
+import type { SightLine, VisionField } from '../engine/vision'
 import type { Ghost } from '../app/session'
 
 export interface BoardScene {
@@ -16,7 +17,11 @@ export interface BoardScene {
   motion: boolean
   /** Esquema de color de cada bando. La carta 2D lo ignora. */
   livery?: [string, string]
+  vision?: VisionField | null
+  /** Enemigos vistos desde la unidad activa en el visor. */
+  sights?: SightLine[]
 }
+export interface EyesInfo { fov: number; /** Grados desde el norte. */ heading: number; /** Pulgadas hasta lo que hay en la retícula. */ dist: number | null; unit: string | null; /** Obstáculo que hay delante, si lo hay. */ terrain: TerrainKind | null }
 /** Márgenes en píxeles que ocupa la interfaz alrededor del tablero. */
 export interface Inset { top: number; bottom: number; left: number; right: number }
 export interface BoardRenderer {
@@ -37,5 +42,9 @@ export interface BoardRenderer {
   /** Lleva la vista a un punto solo si está fuera del hueco libre, salvo con `force`. */
   focus(p: Vec, force?: boolean): void
   fit(): void
+  /** Cámara a la altura de los ojos de una unidad; null vuelve a la táctica. La carta 2D lo ignora. */
+  setEyes(id: string | null): void
+  look(dx: number, dy: number): void
+  eyesInfo(): EyesInfo | null
   destroy(): void
 }

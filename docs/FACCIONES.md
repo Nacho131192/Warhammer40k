@@ -20,8 +20,8 @@ En **Opciones → Paquetes de datos privados** descarga la plantilla, edítala y
 
 ## Facciones
 
-- `id`: único, distinto de `dique`, `sal`, `coro` y `flota`.
-- `glyph`: `muro`, `vela`, `coral`, `ancla` o `rosa`.
+- `id`: único, distinto de `dique`, `sal`, `coro`, `flota`, `faro` y `meridiano`.
+- `glyph`: `muro`, `vela`, `coral`, `ancla`, `faro`, `meridiano` o `rosa`.
 - `weapons`: `kind` es `fuego` o `choque`; `attacks` y `dmg` admiten un número o un dado (`"d5+1"`); `aim` va de 2 a 10.
 - `units`: `tag` es `lider`, `infanteria`, `montada` o `coloso`. `radius` es el radio de la peana en pulgadas.
 - `options`: equipo alternativo. `perFive` indica cuántas figuras de cada cinco lo llevan.

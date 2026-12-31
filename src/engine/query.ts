@@ -87,6 +87,8 @@ export function runOf(s: GameState, u: Unit): number {
 
 /* ---------- Visión ---------- */
 export type Sight = 'nada' | 'cubierta' | 'libre'
+/** Visión entre dos puntos. La usan el disparo, la previsión y el campo de visión dibujado. */
+export function pointSight(s: GameState, a: Vec, b: Vec): Sight { return lineSight(s, a, b) }
 function lineSight(s: GameState, a: Vec, b: Vec): Sight {
   let covered = false
   for (const t of s.map.terrain) {

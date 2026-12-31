@@ -4,10 +4,11 @@ import { dist } from '../engine/geometry'
 import { RESERVE_BAND } from '../engine/movement'
 import { isoSegments } from '../render/contours'
 import type { BoardScene } from '../render/types'
+import { paintVision } from '../render/visionPaint'
 import { SIDE } from './models'
 
 const INK = '#0f2a35', WHITE = '#fffef6', BAD = '#e0342a'
-export function paintOverlay(g: CanvasRenderingContext2D, k: number, sc: BoardScene) {
+export function paintOverlay(g: CanvasRenderingContext2D, k: number, sc: BoardScene, low = false) {
   const s = sc.state, m = s.map, px = 1 / 16
   g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, m.w, m.h)
   g.lineCap = 'round'; g.lineJoin = 'round'
@@ -19,6 +20,7 @@ export function paintOverlay(g: CanvasRenderingContext2D, k: number, sc: BoardSc
   g.strokeStyle = 'rgba(255,254,246,.1)'; g.lineWidth = px; g.beginPath()
   for (let x = 6; x < m.w; x += 6) { g.moveTo(x, 0); g.lineTo(x, m.h) } for (let y = 6; y < m.h; y += 6) { g.moveTo(0, y); g.lineTo(m.w, y) } g.stroke()
 
+  if (sc.vision) paintVision(g, sc.vision)
   const me = s.units.find(u => u.id === sc.selectedId)
   if (s.phase === 'despliegue') for (const p of [0, 1] as const) {
     const x = p ? m.w - m.deploy : 0, e = p ? x : m.deploy
@@ -36,8 +38,9 @@ export function paintOverlay(g: CanvasRenderingContext2D, k: number, sc: BoardSc
   }
   if (sc.reach) {
     const { field, walk, run } = sc.reach, { cols, rows } = field.grid, get = (i: number, j: number) => field.dist[j * cols + i]
+    // A ras de suelo el relleno deslumbra: quedan solo las líneas.
     g.fillStyle = 'rgba(255,254,246,.2)'
-    for (let j = 0; j < rows; j++) { let st = -1; for (let i = 0; i <= cols; i++) { const inn = i < cols && get(i, j) <= run; if (inn && st < 0) st = i; if (!inn && st >= 0) { g.fillRect(st * 0.5 - 0.25, j * 0.5 - 0.25, (i - st) * 0.5, 0.5); st = -1 } } }
+    if (!low) for (let j = 0; j < rows; j++) { let st = -1; for (let i = 0; i <= cols; i++) { const inn = i < cols && get(i, j) <= run; if (inn && st < 0) st = i; if (!inn && st >= 0) { g.fillRect(st * 0.5 - 0.25, j * 0.5 - 0.25, (i - st) * 0.5, 0.5); st = -1 } } }
     const iso = (l: number) => { const q = isoSegments(get, cols, rows, l, 0.5); return () => { for (const [a, b] of q) { g.moveTo(a.x, a.y); g.lineTo(b.x, b.y) } } }
     if (run > walk) line(iso(run), '#ffd45c', 0.1); line(iso(walk), WHITE, 0.17)
   }

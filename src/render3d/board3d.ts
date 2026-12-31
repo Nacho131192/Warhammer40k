@@ -9,7 +9,9 @@ import { ability, center, controller, defOf, factionOf, isBroken, onTable, tide 
 import { dist } from '../engine/geometry'
 import type { GameEvent, GameMap, GameState, Unit, Vec } from '../engine/types'
 import { figurePos, makeMove, progress, type MoveAnim } from '../render/anim'
-import type { BoardRenderer, BoardScene, Inset } from '../render/types'
+import { unitGap, leadFigure } from '../engine/query'
+import { obstacleAhead, visionRays } from '../engine/vision'
+import type { BoardRenderer, BoardScene, EyesInfo, Inset } from '../render/types'
 import { AoPass, ambientDust, beamMesh, contactMesh, Dice, GRADE, Smoke, waveMesh } from './fx'
 import { kitMaterial, type Model } from './kit'
 import { baseGeometry, type Lod, modelFor, SIDE } from './models'
@@ -17,14 +19,17 @@ import { paintOverlay } from './overlay'
 import { disposeTable, gearGeometry, haloTexture, horizonGeometry, propsGeometry, skyDome, tableGeometry, tableMaterials, type TableMaterials } from './table'
 import { groundGeometry, groundMaterial, groundY, sceneryGeometry, slabGeometry, WATER_Y, waterGeometry } from './terrain'
 
-export type Quality = 'bajo' | 'medio' | 'alto' | 'ultra'
-/** lod: nivel más fino permitido; lodPx: píxeles por pulgada a partir de los cuales se usa cada nivel. */
+export type Quality = 'bajo' | 'medio' | 'alto' | 'ultra' | 'maximo'
+/** ss: sobremuestreo; mpx: tope de megapíxeles por fotograma; lod: nivel más fino permitido; lodPx: píxeles por pulgada desde los que se usa cada nivel. */
 const TIERS = {
-  bajo: { dpr: 1, shadow: 0, detail: 0.6, tex: 12, env: false, post: false, ao: 0, bits: 120, lod: 1, lodPx: [60, 26], dust: 0, smoke: 0, dice: 6 },
-  medio: { dpr: 1.5, shadow: 1536, detail: 0.85, tex: 18, env: true, post: false, ao: 0, bits: 220, lod: 0, lodPx: [46, 17], dust: 140, smoke: 60, dice: 10 },
-  alto: { dpr: 1.75, shadow: 2560, detail: 1, tex: 26, env: true, post: true, ao: 0, bits: 360, lod: 0, lodPx: [34, 13], dust: 300, smoke: 110, dice: 14 },
-  ultra: { dpr: 2, shadow: 4096, detail: 1.4, tex: 32, env: true, post: true, ao: 9, bits: 480, lod: 0, lodPx: [22, 9], dust: 560, smoke: 170, dice: 14 },
+  bajo: { dpr: 1, ss: 1, mpx: 2.5, shadow: 0, detail: 0.6, tex: 12, env: false, micro: false, hd: false, post: false, ao: 0, bits: 120, lod: 2, lodPx: [999, 60, 26], dust: 0, smoke: 0, dice: 6 },
+  medio: { dpr: 1.5, ss: 1, mpx: 4, shadow: 1536, detail: 0.85, tex: 18, env: true, micro: false, hd: false, post: false, ao: 0, bits: 220, lod: 1, lodPx: [999, 46, 17], dust: 140, smoke: 60, dice: 10 },
+  alto: { dpr: 1.75, ss: 1, mpx: 7, shadow: 2560, detail: 1, tex: 26, env: true, micro: true, hd: false, post: true, ao: 0, bits: 360, lod: 0, lodPx: [190, 34, 13], dust: 300, smoke: 110, dice: 14 },
+  ultra: { dpr: 2, ss: 1, mpx: 9, shadow: 4096, detail: 1.4, tex: 32, env: true, micro: true, hd: true, post: true, ao: 9, bits: 480, lod: 0, lodPx: [120, 22, 9], dust: 560, smoke: 170, dice: 14 },
+  maximo: { dpr: 3, ss: 1.5, mpx: 14, shadow: 8192, detail: 1.8, tex: 44, env: true, micro: true, hd: true, post: true, ao: 14, bits: 640, lod: 0, lodPx: [70, 14, 6], dust: 800, smoke: 220, dice: 14 },
 } as const
+const TACTIC_FOV = 32
+interface Eyes { id: string; yaw: number; pitch: number; fov: number; at: THREE.Vector3 }
 const FONT = "'Sofia Sans Semi Condensed Variable', sans-serif"
 interface Dying { model: Model; pos: Vec; y: number; yaw: number; t0: number; r: number; side: number }
 interface Bit { p: THREE.Vector3; v: THREE.Vector3; t0: number; ms: number; size: number; color: THREE.Color; g: number; stretch: number }
@@ -57,6 +62,7 @@ export class Board3D implements BoardRenderer {
   private rim = new THREE.DirectionalLight('#7fb4e0', 1.1); private flash = new THREE.PointLight('#ffb35c', 0, 16, 1.6); private flashAt = -1e9
   private rings: { p: THREE.Vector3; t0: number; r: number; c: string }[] = []
   private table: TableMaterials | null = null; private sky: ReturnType<typeof skyDome> | null = null; private gears: THREE.InstancedMesh; private halo = haloTexture(); private lampLights: THREE.PointLight[] = []
+  private eyes: Eyes | null = null; private curtain: THREE.Mesh | null = null; private curtainOf: unknown = null
   private aimTo = new Map<string, number>(); private aimNow = new Map<string, number>(); private grade: ShaderPass | null = null; private fast = 0; private puffAt = 0
   private ray = new THREE.Raycaster(); private flat = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
   private opt: (typeof TIERS)[Quality]
@@ -77,8 +83,8 @@ export class Board3D implements BoardRenderer {
     if (this.opt.post) this.world.add(this.flash)
     if (this.opt.env) this.world.environment = this.skyLight()
     this.world.environmentIntensity = 0.85
-    if (this.opt.shadow) { this.sun.castShadow = true; this.sun.shadow.mapSize.setScalar(this.opt.shadow); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.035; this.sun.shadow.radius = 2.5 }
-    this.mat = kitMaterial({}, this.opt.env); this.ghostMat = kitMaterial({ transparent: true, opacity: 0.6, depthWrite: false, emissive: '#5a7a80' }, false)
+    if (this.opt.shadow) { this.sun.castShadow = true; this.sun.shadow.mapSize.setScalar(Math.min(this.opt.shadow, this.gl.capabilities.maxTextureSize)); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.035; this.sun.shadow.radius = 2.5 }
+    this.mat = kitMaterial({}, this.opt.env, this.opt.micro); this.ghostMat = kitMaterial({ transparent: true, opacity: 0.6, depthWrite: false, emissive: '#5a7a80' }, false)
     const inst = (g: THREE.BufferGeometry, m: THREE.Material, n: number, cast = false) => { const x = new THREE.InstancedMesh(g, m, n); x.count = 0; x.frustumCulled = false; x.castShadow = cast; x.receiveShadow = cast; x.setColorAt(0, COL.set('#fff')); this.world.add(x); return x }
     this.bases = inst(baseGeometry(), this.mat, 400, true)
     // La marca de bando va en el canto: anillo liso (Poniente) o partido (Levante), además del color.
@@ -108,8 +114,8 @@ export class Board3D implements BoardRenderer {
   /** Construye mundo, modelos y sombreadores por pasos, avisando del progreso de 0 a 1. */
   async prepare(s: GameState, livery: [string, string], step: (p: number) => void) {
     const rest = () => new Promise<void>(r => setTimeout(r)), jobs: (() => void)[] = [], seen = new Set<string>()
-    for (const u of s.units) for (const f of u.figures) { const w = f.weapons.join(), k = `${u.owner}${u.defId}${w}`; if (seen.has(k)) continue; seen.add(k); for (const l of [0, 1, 2] as Lod[]) if (l >= this.opt.lod) jobs.push(() => this.pool(this.model(s, u, f.weapons, l, livery).body)) }
-    step(0.05); this.table = await tableMaterials(this.opt.env, Math.min(8, this.gl.capabilities.getMaxAnisotropy())); if (this.dead) return disposeTable(this.table)
+    for (const u of s.units) for (const f of u.figures) { const w = f.weapons.join(), k = `${u.owner}${u.defId}${w}`; if (seen.has(k)) continue; seen.add(k); for (const l of [1, 2, 3] as Lod[]) if (l >= this.opt.lod) jobs.push(() => this.pool(this.model(s, u, f.weapons, l, livery).body)) }
+    step(0.05); this.table = await tableMaterials(this.opt.env, this.gl.capabilities.getMaxAnisotropy() * (this.opt.hd ? 1 : 0.5), this.opt.hd); if (this.dead) return disposeTable(this.table)
     step(0.15); await rest(); this.buildWorld(s); this.daylight(s); step(0.3)
     for (let i = 0; i < jobs.length && !this.dead; i++) { jobs[i](); if (i % 3 === 2) { step(0.3 + (0.55 * i) / jobs.length); await rest() } }
     if (this.dead) return
@@ -171,13 +177,20 @@ export class Board3D implements BoardRenderer {
     if (changed && !this.touched) this.fit(); this.invalidate()
   }
   private applySize() {
-    const r = Math.min(this.dpr, this.opt.dpr) * this.res
+    // Tope de píxeles: una pantalla enorme en Máximo no debe agotar la memoria gráfica.
+    const r = Math.min(Math.min(this.dpr * this.opt.ss, this.opt.dpr) * this.res, Math.sqrt((this.opt.mpx * 1e6) / (this.w * this.h)))
     this.gl.setPixelRatio(r); this.gl.setSize(this.w, this.h); this.composer?.setPixelRatio(r); this.composer?.setSize(this.w, this.h)
     const d = Math.min(this.dpr, 2); this.hud.width = this.w * d; this.hud.height = this.h * d; this.hud.style.width = `${this.w}px`; this.hud.style.height = `${this.h}px`
     this.cam.aspect = this.w / this.h; this.cam.updateProjectionMatrix()
   }
   private invalidate() { this.dirty = true }
   private place() {
+    const e = this.eyes
+    if (e) {
+      const c = Math.cos(e.pitch); this.cam.up.set(0, 1, 0); this.cam.position.copy(e.at); this.cam.lookAt(T.set(e.at.x + Math.cos(e.yaw) * c, e.at.y + Math.sin(e.pitch), e.at.z + Math.sin(e.yaw) * c)); this.cam.updateMatrixWorld()
+      const fog = this.world.fog as THREE.Fog; fog.near = 28; fog.far = 210; return
+    }
+    const near = Math.max(0.25, Math.min(2, this.d * 0.05)); if (Math.abs(near - this.cam.near) > 0.01) { this.cam.near = near; this.cam.updateProjectionMatrix() }
     const s = Math.sin(this.pol)
     this.cam.position.set(this.target.x + this.d * s * Math.sin(this.az), this.target.y + this.d * Math.cos(this.pol), this.target.z + this.d * s * Math.cos(this.az))
     // Cerca del cenit el vector «arriba» habitual degenera.
@@ -187,7 +200,7 @@ export class Board3D implements BoardRenderer {
   }
   private get free() { const i = this.inset; return { x: i.left, y: i.top, w: Math.max(60, this.w - i.left - i.right), h: Math.max(60, this.h - i.top - i.bottom) } }
   fit() {
-    if (!this.map) return
+    if (!this.map || this.eyes) return
     const f = this.free, tall = f.w / f.h < 1, m = this.map
     this.az = tall ? -Math.PI / 2 : 0; this.pol = this.top ? 0.02 : tall ? 0.6 : 0.78; this.touched = false
     const box = () => { this.place(); const xs: number[] = [], ys: number[] = []; for (const x of [0, m.w]) for (const y of [0, m.h]) for (const z of [0, 1.5]) { const p = this.toScreen({ x, y }, z); xs.push(p.x); ys.push(p.y) } return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) } }
@@ -197,9 +210,50 @@ export class Board3D implements BoardRenderer {
     for (let i = 0; i < 6; i++) { const b = box(), c = this.toBoard((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), g = this.toBoard(f.x + f.w / 2, f.y + f.h / 2); this.target.x += c.x - g.x; this.target.z += c.y - g.y }
     this.place(); this.invalidate()
   }
+  /* ---------- Ojos de la unidad ---------- */
+  setEyes(id: string | null) {
+    const s = this.scene?.state, u = id ? s?.units.find(x => x.id === id) : null
+    if (!u || !s || !onTable(u)) { if (this.eyes) { this.eyes = null; this.cam.fov = TACTIC_FOV; this.cam.near = 2; this.cam.updateProjectionMatrix(); this.place(); this.repaint() } return }
+    if (this.eyes?.id === id) return
+    const c = center(u), foes = s.units.filter(x => x.owner !== u.owner && onTable(x)).map(center).sort((a, b) => dist(a, c) - dist(b, c)), f = foes[0] ?? { x: s.map.w / 2, y: s.map.h / 2 }
+    this.eyes = { id: u.id, yaw: Math.atan2(f.y - c.y, f.x - c.x), pitch: -0.07, fov: this.w < this.h ? 74 : 56, at: new THREE.Vector3() }
+    this.glide = null; this.followEyes(performance.now()); this.cam.fov = this.eyes.fov; this.cam.near = 0.08; this.cam.updateProjectionMatrix(); this.place(); this.repaint()
+  }
+  private repaint() { if (this.layer && this.scene) { paintOverlay(this.layer.g, this.opt.tex, this.scene, !!this.eyes); this.layer.tex.needsUpdate = true } this.invalidate() }
+  /** La cámara va en la figura guía, a la altura de sus ojos, y la acompaña mientras se mueve. */
+  private followEyes(now: number) {
+    const e = this.eyes, s = this.scene?.state, u = e && s?.units.find(x => x.id === e.id)
+    if (!e || !s || !u || !u.figures.length) return
+    const lead = leadFigure(u), p = figurePos(this.moves.get(u.id), u, u.figures.indexOf(lead), now); e.at.set(p.x - s.map.w / 2, groundY(s.map, p) + 0.1 + this.height(s, u) * 1.02, p.y - s.map.h / 2)
+  }
+  look(dx: number, dy: number) { const e = this.eyes; if (!e) return; const k = (e.fov * Math.PI) / 180 / this.h; e.yaw -= dx * k; e.pitch = Math.max(-1.3, Math.min(0.9, e.pitch + dy * k)); this.place(); this.invalidate() }
+  eyesInfo(): EyesInfo | null {
+    const e = this.eyes, s = this.scene?.state, u = e && s?.units.find(x => x.id === e.id); if (!e || !s || !u) return null
+    const cx = this.w / 2, cy = this.h / 2, unit = this.pick(cx, cy, 0.12), foe = unit ? s.units.find(x => x.id === unit) : null, heading = ((e.yaw * 180) / Math.PI + 90 + 360) % 360
+    const at = leadFigure(u).pos, block = obstacleAhead(s, at, e.yaw, Math.tan(e.pitch), e.at.y), gap = foe ? Math.max(0, unitGap(s, u, foe)) : null
+    // Una roca o un pecio delante tapan a quien esté detrás; el coral y los baluartes dejan verlo.
+    if (block && (gap === null || (block.dist < gap && (block.kind === 'roca' || block.kind === 'pecio')))) return { fov: e.fov, heading, dist: block.dist, unit: null, terrain: block.kind }
+    let d = gap
+    if (d === null && e.pitch < -0.004) { const p = this.toBoard(cx, cy); if (p.x >= 0 && p.y >= 0 && p.x <= s.map.w && p.y <= s.map.h) d = dist(p, at) }
+    return { fov: e.fov, heading, dist: d, unit, terrain: null }
+  }
+  /** Cortina de luz que levanta en el aire el borde de lo que ve la unidad. */
+  private drawCurtain(sc: BoardScene) {
+    const f = sc.vision ?? null; if (this.curtainOf === f) return
+    this.curtainOf = f; if (this.curtain) { this.world.remove(this.curtain); this.curtain.geometry.dispose(); (this.curtain.material as THREE.Material).dispose(); this.curtain = null }
+    if (!f || !this.map) return
+    const n = 160, from = f.eyes[0], rays = visionRays(f, from, n), pos: number[] = [], uv: number[] = [], m = this.map
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, P = (k: number) => { const a = (k / n) * Math.PI * 2; return [from.x + Math.cos(a) * rays[k] - m.w / 2, from.y + Math.sin(a) * rays[k] - m.h / 2] }, [ax, az] = P(i), [bx, bz] = P(j)
+      pos.push(ax, 0.02, az, bx, 0.02, bz, bx, 2.1, bz, ax, 0.02, az, bx, 2.1, bz, ax, 2.1, az); uv.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1)
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+    this.curtain = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uT: this.time }, vertexShader: 'varying float vH; varying vec3 vP; void main(){ vH = uv.y; vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'uniform float uT; varying float vH; varying vec3 vP; void main(){ float s = .75 + .25 * sin((vP.x + vP.z) * 1.6 + uT * 1.4); gl_FragColor = vec4(.3, .95, .82, pow(1. - vH, 2.4) * .42 * s); }' }))
+    this.curtain.renderOrder = 4; this.curtain.frustumCulled = false; this.world.add(this.curtain)
+  }
   focus(p: Vec, force = false) {
     const m = this.map, f = this.free
-    if (!m) return
+    if (!m || this.eyes) return
     const q = this.toScreen(p)
     if (!force && q.x > f.x + 50 && q.x < f.x + f.w - 50 && q.y > f.y + 50 && q.y < f.y + f.h - 50) return
     const c = this.toBoard(f.x + f.w / 2, f.y + f.h / 2)
@@ -218,25 +272,25 @@ export class Board3D implements BoardRenderer {
     if (this.sky) { const u = this.sky.u; u.uHor.value.copy(sky); u.uTop.value.copy(sky).multiplyScalar(0.34); u.uSun.value.copy(this.sun.position).setY(this.sun.position.y * 0.35); u.uGlow.value.copy(this.sun.color) }
     this.gl.shadowMap.needsUpdate = true
   }
-  toggleTop() { this.top = !this.top; this.fit() }
-  toScreen(p: Vec, y = 0): Vec { T.set(p.x - (this.map?.w ?? 0) / 2, y, p.y - (this.map?.h ?? 0) / 2).project(this.cam); return { x: (T.x * 0.5 + 0.5) * this.w, y: (0.5 - T.y * 0.5) * this.h } }
+  toggleTop() { this.setEyes(null); this.top = !this.top; this.fit() }
+  toScreen(p: Vec, y = 0): Vec { T.set(p.x - (this.map?.w ?? 0) / 2, y, p.y - (this.map?.h ?? 0) / 2).project(this.cam); if (T.z > 1) return { x: -9999, y: -9999 }; return { x: (T.x * 0.5 + 0.5) * this.w, y: (0.5 - T.y * 0.5) * this.h } }
   private aim(px: number, py: number) { this.ray.setFromCamera(new THREE.Vector2((px / this.w) * 2 - 1, 1 - (py / this.h) * 2), this.cam); return this.ray.ray }
   toBoard(px: number, py: number): Vec {
     const hit = this.aim(px, py).intersectPlane(this.flat, new THREE.Vector3()) ?? new THREE.Vector3(1e4, 0, 1e4)
     return { x: hit.x + (this.map?.w ?? 0) / 2, y: hit.z + (this.map?.h ?? 0) / 2 }
   }
-  scale() { const f = this.free, a = this.toBoard(f.x + f.w / 2 - 10, f.y + f.h / 2), b = this.toBoard(f.x + f.w / 2 + 10, f.y + f.h / 2); return 20 / Math.max(0.05, dist(a, b)) }
+  scale() { if (this.eyes) return 24; const f = this.free, a = this.toBoard(f.x + f.w / 2 - 10, f.y + f.h / 2), b = this.toBoard(f.x + f.w / 2 + 10, f.y + f.h / 2); return 20 / Math.max(0.05, dist(a, b)) }
   /** Localiza la figura bajo el puntero contando su altura. */
   pick(px: number, py: number, slop = 0): string | null {
     const s = this.scene?.state; if (!s) return null
     const r = this.aim(px, py), a = new THREE.Vector3(), b = new THREE.Vector3(), on = new THREE.Vector3(), seg = new THREE.Vector3(); let best: string | null = null, bd = Infinity
-    for (const u of s.units) { if (!onTable(u)) continue; const d = defOf(s, u), hgt = this.height(s, u); for (const f of u.figures) { const y = groundY(s.map, f.pos); a.set(f.pos.x - s.map.w / 2, y, f.pos.y - s.map.h / 2); b.copy(a).setY(y + hgt); if (r.distanceSqToSegment(a, b, on, seg) <= (d.radius * 0.85 + slop) ** 2) { const z = on.distanceTo(r.origin); if (z < bd) { bd = z; best = u.id } } } }
+    for (const u of s.units) { if (!onTable(u) || u.id === this.eyes?.id) continue; const d = defOf(s, u), hgt = this.height(s, u); for (const f of u.figures) { const y = groundY(s.map, f.pos); a.set(f.pos.x - s.map.w / 2, y, f.pos.y - s.map.h / 2); b.copy(a).setY(y + hgt); if (r.distanceSqToSegment(a, b, on, seg) <= (d.radius * 0.85 + slop) ** 2) { const z = on.distanceTo(r.origin); if (z < bd) { bd = z; best = u.id } } } }
     return best
   }
-  private height(s: GameState, u: Unit) { return modelFor(factionOf(s, u.owner), defOf(s, u), u.owner, false, 2).height * 0.85 }
-  pan(dx: number, dy: number) { const c = this.toBoard(this.w / 2, this.h / 2), n = this.toBoard(this.w / 2 - dx, this.h / 2 - dy); this.target.x += n.x - c.x; this.target.z += n.y - c.y; this.moved() }
-  zoom(f: number, px: number, py: number) { const a = this.toBoard(px, py); this.d = Math.max(14, Math.min(230, this.d / f)); this.place(); const b = this.toBoard(px, py); this.target.x += a.x - b.x; this.target.z += a.y - b.y; this.moved() }
-  rotate(dx: number, dy: number) { this.top = false; this.az -= dx; this.pol = Math.max(0.05, Math.min(1.3, this.pol - dy)); this.moved() }
+  private height(s: GameState, u: Unit) { return modelFor(factionOf(s, u.owner), defOf(s, u), u.owner, false, 3).height * 0.85 }
+  pan(dx: number, dy: number) { if (this.eyes) return this.look(dx, dy); const c = this.toBoard(this.w / 2, this.h / 2), n = this.toBoard(this.w / 2 - dx, this.h / 2 - dy); this.target.x += n.x - c.x; this.target.z += n.y - c.y; this.moved() }
+  zoom(f: number, px: number, py: number) { const e = this.eyes; if (e) { e.fov = Math.max(9, Math.min(80, e.fov / f)); this.cam.fov = e.fov; this.cam.updateProjectionMatrix(); return this.invalidate() } const a = this.toBoard(px, py); this.d = Math.max(5, Math.min(230, this.d / f)); this.place(); const b = this.toBoard(px, py); this.target.x += a.x - b.x; this.target.z += a.y - b.y; this.moved() }
+  rotate(dx: number, dy: number) { if (this.eyes) return this.look(-dx / 0.006, -dy / 0.005); this.top = false; this.az -= dx; this.pol = Math.max(0.05, Math.min(1.3, this.pol - dy)); this.moved() }
   private moved() { this.glide = null; const m = this.map; if (m) { this.target.x = THREE.MathUtils.clamp(this.target.x, -m.w / 2, m.w / 2); this.target.z = THREE.MathUtils.clamp(this.target.z, -m.h / 2, m.h / 2) } this.touched = true; this.place(); this.invalidate() }
 
   /* ---------- Escena ---------- */
@@ -245,7 +299,7 @@ export class Board3D implements BoardRenderer {
     if (fresh) this.buildWorld(s.state)
     if (!this.shown) { this.shown = true; this.yaw.clear(); this.fit() }
     this.daylight(s.state)
-    if (this.layer) { paintOverlay(this.layer.g, this.opt.tex, s); this.layer.tex.needsUpdate = true }
+    if (this.layer) { paintOverlay(this.layer.g, this.opt.tex, s, !!this.eyes); this.layer.tex.needsUpdate = true }
     this.gl.shadowMap.needsUpdate = true; this.invalidate()
   }
   play(ev: GameEvent[], before: GameState, after: GameState) {
@@ -259,15 +313,15 @@ export class Board3D implements BoardRenderer {
       } else if (e.t === 'volley') {
         const a0 = unit(before, e.unit), a1 = unit(after, e.unit), b0 = unit(before, e.target), b1 = unit(after, e.target), A = a1.figures.length ? a1 : a0, pa = center(A), pb = center(b1.figures.length ? b1 : b0)
         // Con torreta gira solo el arma; el casco conserva su orientación.
-        const turreted = e.kind !== 'choque' && this.model(before, a0, a0.figures[0].weapons, 2).aims.length > 0
+        const turreted = e.kind !== 'choque' && this.model(before, a0, a0.figures[0].weapons, 3).aims.length > 0
         this.aimTo.set(e.unit, -Math.atan2(pb.y - pa.y, pb.x - pa.x)); if (!turreted) face(e.unit, pa, pb)
         if (e.kind === 'choque') face(e.target, pb, pa)
         if (!motion) continue
         this.kick.set(e.unit, at)
         const m = after.map, V = (p: Vec, y: number) => new THREE.Vector3(p.x - m.w / 2, y + groundY(m, p), p.y - m.h / 2), hits = e.groups.reduce((n, g) => n + (g.auto ? g.pens.length : g.hits.length), 0), ya = this.height(after, a0) * 0.62, yb = this.height(after, b0) * 0.5
         const heavy = defOf(before, a0).tag === 'coloso', P = V(pa, ya), W = V(pb, 0.12)
-        const vals = e.groups.flatMap(g => (g.auto ? g.pens : g.hits)), right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.cam.quaternion), sz = this.d * 0.0145
-        this.dice.roll(vals, P.clone().add(W).multiplyScalar(0.5).add(new THREE.Vector3(0, this.d * 0.05, 0)), right, sz, at, this.opt.dice)
+        const vals = e.groups.flatMap(g => (g.auto ? g.pens : g.hits)), right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.cam.quaternion), sz = this.eyes ? 0.16 : this.d * 0.0145
+        this.dice.roll(vals, this.eyes ? this.cam.position.clone().add(this.cam.getWorldDirection(new THREE.Vector3()).multiplyScalar(9)).add(new THREE.Vector3(0, 1.1, 0)) : P.clone().add(W).multiplyScalar(0.5).add(new THREE.Vector3(0, this.d * 0.05, 0)), right, sz, at, this.opt.dice)
         this.rings.push({ p: W, t0: at + 420, r: heavy || e.destroyed ? 4.6 : 2, c: e.kind === 'choque' ? '#ffe2a8' : '#ff9a4c' }); this.flash.position.copy(P); this.flashAt = at
         for (let i = 0; i < (heavy ? 9 : 3); i++) this.smoke?.add(P, { t0: at + i * 25, size: heavy ? 1.3 : 0.6, c: '#77736a', a: 0.45 })
         for (let i = 0; i < (e.destroyed ? 16 : 5); i++) this.smoke?.add(W, { t0: at + 420 + i * 30, size: e.destroyed ? 1.8 : 0.8, ms: e.destroyed ? 2300 : 1200, c: i % 3 ? '#55504a' : '#a8794a', a: 0.6, v: new THREE.Vector3((Math.random() - 0.5) * 2.4, 0.6 + Math.random() * 1.6, (Math.random() - 0.5) * 2.4) })
@@ -280,7 +334,7 @@ export class Board3D implements BoardRenderer {
         }
         const land = at + 420; const alive = new Set(b1.figures.map(f => f.id)), d = defOf(before, b0)
         // Quien cae sigue en pie hasta que llega el impacto.
-        if (e.kills) for (const f of b0.figures) if (!alive.has(f.id) && !this.dying.some(x => x.pos === f.pos)) this.dying.push({ model: this.model(before, b0, f.weapons, 1), pos: f.pos, y: groundY(m, f.pos), yaw: this.yawOf(b0), t0: land + Math.random() * 200, r: d.radius, side: b0.owner })
+        if (e.kills) for (const f of b0.figures) if (!alive.has(f.id) && !this.dying.some(x => x.pos === f.pos)) this.dying.push({ model: this.model(before, b0, f.weapons, 2), pos: f.pos, y: groundY(m, f.pos), yaw: this.yawOf(b0), t0: land + Math.random() * 200, r: d.radius, side: b0.owner })
         this.pops.push({ at: pb, y: this.height(after, b0) + 0.8, text: e.destroyed ? 'Destruida' : e.kills ? `−${e.damage} (${e.kills} ${e.kills === 1 ? 'baja' : 'bajas'})` : e.damage ? `−${e.damage}` : 'Sin daño', t0: land }); at += 750
       }
     }
@@ -293,7 +347,7 @@ export class Board3D implements BoardRenderer {
     return modelFor(factionOf(s, u.owner), d, u.owner, weapons.join() !== d.weapons.join(), l, livery?.[u.owner])
   }
   /** Nivel de detalle según los píxeles que ocupa una pulgada a esa distancia. */
-  private lodAt(x: number, z: number): Lod { const px = this.h / (2 * Math.tan((this.cam.fov * Math.PI) / 360) * this.cam.position.distanceTo(T.set(x, 1, z))); return px > this.opt.lodPx[0] ? 0 : px > this.opt.lodPx[1] ? 1 : 2 }
+  private lodAt(x: number, z: number): Lod { const px = this.h / (2 * Math.tan((this.cam.fov * Math.PI) / 360) * this.cam.position.distanceTo(T.set(x, 1, z))); const q = this.opt.lodPx; return px > q[0] ? 0 : px > q[1] ? 1 : px > q[2] ? 2 : 3 }
   private pool(g: THREE.BufferGeometry): THREE.InstancedMesh {
     let p = this.pools.get(g)
     if (!p) { p = new THREE.InstancedMesh(g, this.mat, 72); p.castShadow = p.receiveShadow = true; p.frustumCulled = false; p.count = 0; this.world.add(p); this.pools.set(g, p) }
@@ -321,10 +375,14 @@ export class Board3D implements BoardRenderer {
     const s = sc.state, m = s.map, ox = m.w / 2, oz = m.h / 2
     if (this.water) { const y = WATER_Y[tide(s)], c = this.water.position.y; this.water.position.y = sc.motion && Math.abs(y - c) > 0.002 ? c + (y - c) * 0.05 : y; if (Math.abs(y - c) > 0.002) this.dirty = true }
     for (const p of this.pools.values()) p.count = 0
+    if (this.eyes) { this.followEyes(now); this.place() }
+    this.drawCurtain(sc)
     this.gears.count = this.contact.count = this.beams.count = this.waves.count = this.bases.count = this.rims.count = this.bits.count = this.lamps.count = 0
     const labels: { u: Unit; at: Vec; y: number }[] = []
     for (const u of s.units) {
       if (!onTable(u)) continue
+      // Desde sus propios ojos la unidad no se dibuja: taparía la vista.
+      if (u.id === this.eyes?.id) continue
       const d = defOf(s, u), mv = this.moves.get(u.id), t = mv ? progress(mv, now) : 1, going = mv && t > 0 && t < 1, acted = s.phase === 'maniobra' ? u.moved : s.phase === 'fuego' ? u.fired : s.phase === 'choque' ? u.fought : false
       const tone = acted && u.id !== sc.selectedId ? '#8b9296' : '#ffffff', k = this.kick.get(u.id), rec = k && now > k && now < k + 260 ? Math.sin(((now - k) / 260) * Math.PI) : 0, yaw = this.yawOf(u), fly = !!ability(s, u, 'volador'); let mx = 0, my = 0
       const c0 = u.figures[0].pos, lod = this.lodAt(c0.x - ox, c0.y - oz), hurt = u.figures.reduce((n, f) => n + f.hp, 0) / (u.startCount * d.hp)
@@ -351,7 +409,7 @@ export class Board3D implements BoardRenderer {
     this.rings = this.rings.filter(r => now < r.t0 + 520)
     for (const r of this.rings) { if (now < r.t0) continue; const k = (now - r.t0) / 520; this.put(this.waves, r.p.x, r.p.y, r.p.z, 0, 0.3 + r.r * (1 - (1 - k) ** 2), COL.set(r.c).multiplyScalar(1 - k)) }
     this.flash.intensity = now >= this.flashAt && now < this.flashAt + 160 ? 260 * (1 - (now - this.flashAt) / 160) : 0
-    const px = (this.gl.domElement.height || 1) / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.smoke?.update(now, px); this.dice.update(now, this.cam, this.d * 0.0145)
+    const px = (this.gl.domElement.height || 1) / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.smoke?.update(now, px); this.dice.update(now, this.cam, this.eyes ? 0.16 : this.d * 0.0145)
     this.lampLights.forEach((l, i) => { l.intensity = (i ? 420 : 900) * (sc.motion ? 0.92 + 0.08 * Math.sin(now / 130 + i * 2) * Math.sin(now / 47) : 1) })
     if (this.dust) (this.dust.material as THREE.ShaderMaterial).uniforms.uS.value = px
     if (this.grade) this.grade.uniforms.uT.value = sc.motion ? (now / 1000) % 10 : 0
@@ -377,7 +435,7 @@ export class Board3D implements BoardRenderer {
   }
   private ghostMesh: THREE.InstancedMesh | null = null
   private ghosts(spots: Vec[], u: Unit | undefined, ok: boolean, s: GameState) {
-    const g = u && spots.length ? this.model(s, u, defOf(s, u).weapons, 1).body : null
+    const g = u && spots.length ? this.model(s, u, defOf(s, u).weapons, 2).body : null
     if (this.ghostMesh && this.ghostMesh.geometry !== g) { this.world.remove(this.ghostMesh); this.ghostMesh.dispose(); this.ghostMesh = null }
     if (!g || !u) return
     if (!this.ghostMesh) { this.ghostMesh = new THREE.InstancedMesh(g, this.ghostMat, 32); this.ghostMesh.frustumCulled = false; this.ghostMesh.renderOrder = 3; this.world.add(this.ghostMesh) }
@@ -401,6 +459,14 @@ export class Board3D implements BoardRenderer {
       if (big && !(sel && sc.ghost)) this.chip({ x: p.x, y: p.y - 16 }, `${u.name}${u.startCount > 1 ? ` · ${u.figures.length}` : ''}`, I, W, 13)
       const st: [string, string][] = []; if (u.pressure) st.push([isBroken(s, u) ? 'Quebrada' : `P${u.pressure}`, isBroken(s, u) ? B : '#8a5a00']); if (u.alert) st.push(['Alerta', '#0c6b52']); else if (u.orderId) st.push(['Orden', '#0c6b52'])
       const q = this.toScreen({ x: at.x, y: at.y }, -0.2); let x = q.x - (st.length - 1) * 24; for (const [t, c] of st) { this.chip({ x, y: q.y + 20 }, t, W, c, 11); x += 48 }
+    }
+    if (this.eyes) for (const l of sc.sights ?? []) {
+      const u = s.units.find(x => x.id === l.id); if (!u || !onTable(u)) continue
+      const c = center(u), h = this.height(s, u), r = defOf(s, u).radius, base = this.toScreen(c, groundY(s.map, c)), top = this.toScreen(c, h + 0.3); if (base.x < -200 || base.x > this.w + 200) continue
+      const col = l.sight === 'libre' ? '#7df0d2' : l.sight === 'cubierta' ? '#ffc83a' : '#9aa7ac', hh = Math.max(10, base.y - top.y), hw = Math.max(9, (hh / (h + 0.3)) * Math.max(r, Math.sqrt(u.figures.length) * r * 0.9)), q = Math.min(12, hh * 0.35), x0 = top.x - hw, x1 = top.x + hw, y0 = top.y, y1 = base.y
+      g.strokeStyle = col; g.lineWidth = 2; g.setLineDash(l.sight === 'nada' ? [3, 4] : []); g.beginPath()
+      for (const [x, y, a, b] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]] as const) { g.moveTo(x + a * q, y); g.lineTo(x, y); g.lineTo(x, y + b * q) } g.stroke(); g.setLineDash([])
+      this.chip({ x: top.x, y: y0 - 14 }, `${Math.max(0, l.gap).toFixed(0)}″${l.sight === 'nada' ? ' oculta' : l.sight === 'cubierta' ? ' a cubierto' : ''}`, 'rgba(12,24,30,.86)', col, 12)
     }
     for (const t of sc.targets) { const u = s.units.find(x => x.id === t.id); if (t.label && u && onTable(u)) this.chip(this.toScreen(center(u), 0.8), t.label, t.id === sc.targetId ? B : W, t.id === sc.targetId ? W : B, 14) }
     const gh = sc.ghost, me = s.units.find(u => u.id === sc.selectedId)

@@ -19,7 +19,7 @@ export function Menu({ canResume }: { canResume: boolean }) {
       <button className="menu-id" onClick={() => go('perfil')}><Avatar id={a.data.profile.avatar} /><span><b>{a.data.profile.username}</b><small>{s.played ? `${s.wins} ${s.wins === 1 ? 'victoria' : 'victorias'} en ${s.played}` : a.user ? 'Ver perfil' : 'Perfil y cuenta'}</small></span></button>
       <div className="cartouche">
         <h1>Bajamar</h1>
-        <p>El océano se fue en una noche. Cuatro potencias se disputan lo que dejó al descubierto.</p>
+        <p>El océano se fue en una noche. Seis potencias se disputan lo que dejó al descubierto.</p>
         <nav>
           {items.map(([to, name, desc], i) => (
             <button key={to} className={i === 0 ? 'menu-item first' : 'menu-item'} onClick={() => go(to)}><b>{name}</b><span>{desc}</span></button>
