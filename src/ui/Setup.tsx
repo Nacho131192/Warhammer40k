@@ -5,6 +5,7 @@ import type { ArmyList, GameState, MandateId, PlayerState } from '../engine/type
 import { boardFor, buildMap, MAP_DEFS, SCENARIOS } from '../data/maps'
 import { MANDATES } from '../data/orders'
 import { LIVERIES } from '../render3d/liveries'
+import { account } from '../account'
 import { useStore } from './hooks'
 import { Glyph } from './icons'
 import { Choice, Page } from './parts'
@@ -17,7 +18,7 @@ export function Setup({ onStart }: { onStart: (s: GameState) => void }) {
   const [limit, setLimit] = useState(1000)
   const [scenario, setScenario] = useState(SCENARIOS[0].id), [map, setMap] = useState(MAP_DEFS[0].id)
   const [sides, setSides] = useState<[Side, Side]>([
-    { factionId: 'dique', armyId: 'auto', ai: null, mandates: ['caza', 'baluarte'] },
+    { factionId: st.faction(account.data.profile.favorite ?? '')?.id ?? 'dique', armyId: 'auto', ai: null, mandates: ['caza', 'baluarte'] },
     { factionId: 'sal', armyId: 'auto', ai: 'normal', mandates: ['sondeo', 'capitan'] },
   ])
   const [error, setError] = useState('')

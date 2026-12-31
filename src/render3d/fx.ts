@@ -148,8 +148,10 @@ export class AoPass extends Pass {
 }
 /** Etalonaje final: contraste, sombras frías, luces cálidas y grano leve. */
 export const GRADE = {
-  uniforms: { tDiffuse: { value: null }, uT: { value: 0 } }, vertexShader: QUAD,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uT; varying vec2 vUv; void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb; float l = dot(c, vec3(.2126, .7152, .0722));
+  uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uTilt: { value: 0 } }, vertexShader: QUAD,
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uT, uTilt; varying vec2 vUv; void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb;
+    // Desenfoque leve arriba y abajo: aspecto de maqueta sin perder nitidez en el centro.
+    if (uTilt > 0.) { float b = smoothstep(.36, .52, abs(vUv.y - .5)) * uTilt; vec3 a = c; for (int i = 1; i < 5; i++) { float o = float(i) * b * .0016; a += texture2D(tDiffuse, vUv + vec2(o * .6, o)).rgb + texture2D(tDiffuse, vUv - vec2(o * .6, o)).rgb; } c = a / 9.; } float l = dot(c, vec3(.2126, .7152, .0722));
     c = mix(vec3(l), c, 1.1); c = mix(c, c * c * (3. - 2. * c), .3); c += mix(vec3(-.008, .003, .02), vec3(.022, .006, -.016), smoothstep(.12, .72, l));
-    c += (fract(sin(dot(vUv * 917. + uT, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .014; gl_FragColor = vec4(c, 1.); }`,
+    c *= 1. - smoothstep(.45, .95, length((vUv - .5) * vec2(1.05, 1.1))) * .5; c += (fract(sin(dot(vUv * 917. + uT, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .014; gl_FragColor = vec4(c, 1.); }`,
 }

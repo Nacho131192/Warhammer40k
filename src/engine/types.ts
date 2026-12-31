@@ -98,6 +98,8 @@ export interface PlayerState {
   name: string; ai: null | 'facil' | 'normal' | 'dificil'
   factionId: string; doctrineId: string; vp: number; command: number
   mandates: { id: MandateId; vp: number }[]
+  /** Lista usada; solo informativo. */
+  army?: { name: string; points: number }
   killsThisRound: number; colossiThisRound: number; vpByRound: number[]
 }
 export interface LogEntry { n: number; round: number; phase: Phase; player: PlayerId | null; text: string; tone: 'info' | 'dado' | 'baja' | 'pv' | 'orden' }

@@ -6,6 +6,7 @@ src/data     Contenido: facciones, mapas, escenarios, órdenes y textos.
 src/app      Sesión (selección, vista previa, deshacer, turno de la IA), guardado y sonido.
 src/render   Contrato del tablero y carta 2D.
 src/render3d Tablero 3D.
+src/account  Perfil, estadísticas y sincronización. El servidor está detrás de la interfaz Backend.
 src/ui       Pantallas y HUD en React.
 ```
 
@@ -29,12 +30,13 @@ La interfaz habla con el tablero mediante `BoardRenderer` (`src/render/types.ts`
   - `models.ts`: 32 miniaturas en tres niveles de detalle, con torretas articuladas. `liveries.ts`: esquemas de color.
   - `terrain.ts`: suelo húmedo, canales y escenografía. Las alturas son solo visuales.
   - `fx.ts`: ceniza, humo, ondas, columnas de energía, dados, oclusión ambiental y etalonaje.
+  - `table.ts`: mesa de guerra, objetos de campaña, faroles, cielo y horizonte. Usa seis texturas WebP (80 KB) generadas desde `arte/mesa.tx.js`.
   - `overlay.ts`: alcance, zonas y mediciones pintados sobre el suelo.
   - `board3d.ts`: cámara, luces, animación, calidades y rótulos.
 
 **Dirección de arte.** Lecho marino industrial y oscuro: latón, óxido, alquitrán y ladrillo sobre barro, con lámparas de sodio. El suelo queda en valores medios y las tropas llevan aristas claras y contraluz frío. El magenta y el azul se reservan para los bandos, que además se distinguen en la interfaz por la forma de su marca.
 
-**Por qué no hay glTF, Draco ni KTX2.** Comprimen archivos descargados, y aquí mallas y materiales se generan por código: no hay modelos ni texturas que bajar. Si algún día se añaden modelos esculpidos, entran por `modelFor`, que devuelve cuerpo, partes articuladas y altura.
+**Por qué no hay glTF, Draco ni KTX2.** Comprimen archivos descargados, y aquí mallas y materiales se generan por código: no hay modelos que bajar, y las únicas texturas son las seis de la mesa. Si algún día se añaden modelos esculpidos, entran por `modelFor`, que devuelve cuerpo, partes articuladas y altura.
 
 **Instancias y LOD.** Cada modelo y nivel de detalle es una malla instanciada. El nivel depende de los píxeles que ocupa una pulgada en pantalla.
 

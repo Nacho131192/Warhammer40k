@@ -21,7 +21,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # Valores públicos. Se definen en Settings → Secrets and variables → Actions → Variables. Vacíos: modo invitado.
       - run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_OAUTH: ${{ vars.VITE_SUPABASE_OAUTH }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

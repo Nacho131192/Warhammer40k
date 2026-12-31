@@ -43,7 +43,7 @@ export function createGame(o: Setup): GameState {
   })
   const mk = (p: SetupPlayer): PlayerState => ({
     name: p.name, ai: p.ai, factionId: p.army.factionId, doctrineId: p.army.doctrineId, vp: 0, command: 0,
-    mandates: p.mandates.map(id => ({ id, vp: 0 })), killsThisRound: 0, colossiThisRound: 0, vpByRound: [],
+    mandates: p.mandates.map(id => ({ id, vp: 0 })), army: { name: p.army.name, points: p.army.limit }, killsThisRound: 0, colossiThisRound: 0, vpByRound: [],
   })
   const rng = new Rng(o.seed | 0)
   const first = (rng.d10() <= 5 ? 0 : 1) as PlayerId

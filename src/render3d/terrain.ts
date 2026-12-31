@@ -56,18 +56,28 @@ export function waterGeometry(m: GameMap): THREE.BufferGeometry | null {
 }
 
 /** Suelo húmedo: grietas, charcos que reflejan el cielo y costra de sal. */
-export function groundMaterial(fine: boolean): THREE.MeshStandardMaterial {
+export function groundMaterial(fine: boolean, map: GameMap): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })
   if (!fine) return m
   m.onBeforeCompile = sh => {
+    sh.uniforms.uB = { value: new THREE.Vector3(map.w, map.h, map.deploy) }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position;')
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vW; float gH = .5; float gPud = 0.;\n${NOISE}`)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vW; uniform vec3 uB; float gH = .5; float gPud = 0.;\n${NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 gp = vec3(vW.x, 0., vW.z); float big = n3(gp * .33 + 4.), mid = n3(gp * 1.5), sml = n3(gp * 6.5);
         float crk = abs(n3(gp * .95 + mid * .5) - .5); crk = smoothstep(.0, .028, crk);
         gPud = smoothstep(.75, .81, big + mid * .1) * step(-.2, vW.y); gH = mid * .5 + sml * .3 + crk * .35;
         diffuseColor.rgb *= mix(.72, 1.18, sml * .5 + mid * .5) * mix(.5, 1., crk);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.5, .49, .45), smoothstep(.66, .8, n3(gp * .8 + 21.)) * sml * .55 * (1. - gPud));
+        // Losas de 6″ bajo el barro: las juntas son también la rejilla de medir.
+        vec2 bp = vW.xz + uB.xy * .5, gj = abs(fract(bp / 6. + .5) - .5) * 6.; float jd = min(gj.x, gj.y), dry = step(-.2, vW.y);
+        float slabM = smoothstep(.5, .6, n3(gp * .17 + 40.) + sml * .1) * dry, jt = 1. - smoothstep(.05, .13, jd), bolt = 1. - smoothstep(.09, .13, length(gj - .5));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.27, .27, .255) * (.7 + .5 * sml) * mix(.75, 1., crk), slabM * .72);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .045, .04), jt * mix(.22, .85, slabM) * dry); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.13, .11, .09), bolt * slabM); gH += slabM * .25 - jt * slabM * .6 + bolt * slabM * .4;
+        // Pintura gastada que marca las zonas de despliegue.
+        float ed = min(bp.x, uB.x - bp.x) - uB.z, worn = smoothstep(.36, .56, n3(gp * 1.7 + 9.) * .7 + sml * .3) * dry * (1. - gPud);
+        float pnt = smoothstep(.2, .15, abs(ed)) + smoothstep(.62, .56, abs(ed + 1.15)) * smoothstep(.46, .54, abs(fract((bp.y + ed) / 1.9) - .5) * 2.) * .8;
+        diffuseColor.rgb = mix(diffuseColor.rgb, bp.x < uB.x * .5 ? vec3(.5, .035, .2) : vec3(.05, .16, .5), clamp(pnt, 0., 1.) * worn * .72);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .066, .07), gPud * .8);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(clamp(roughness - gH * .16, .3, 1.), .07, gPud);')
       .replace('#include <normal_fragment_maps>', 'normal = bumpN(normal, -vViewPosition, gH * (1. - gPud), .11);')
@@ -111,6 +121,9 @@ export function sceneryGeometry(m: GameMap, fuentes: Fuente[], detail: number): 
     k.rod(girder, [x, y, z], [x, y + 2.7, z], 0.1, 0.06).ring({ c: '#a87832', metal: 0.95, rough: 0.34 }, 0.24, 0.045, [x, y + 2.72, z], [Math.PI / 2, 0, 0]).ring(rusty, 0.2, 0.04, [x, y + 1.0, z], [Math.PI / 2, 0, 0])
     for (let i = 0; i < 3; i++) { const a = i * 2.094 + 0.4; k.rod(girder, [x, y + 1.5, z], [x + Math.cos(a) * 0.85, y + 0.2, z + Math.sin(a) * 0.85], 0.035) }
   }
+  // Matas secas junto a los obstáculos y restos de chapa y cadena a ras de suelo.
+  for (let i = 0; i < 46 * detail; i++) { const p = { x: 1 + R() * (m.w - 2), y: 1 + R() * (m.h - 2) }; if (!free(p) || !m.terrain.some(t => t.kind !== 'canal' && edge(p, t.poly) < 2.4) || fuentes.some(f => dist(f.pos, p) < 1.5)) continue; const at = X(p, 0); for (let b = 0; b < 8; b++) { const a = R() * 6.28, h = 0.35 + R() * 0.55; k.rod({ c: b % 3 ? '#6b5f3e' : '#4a4530', rough: 1 }, at, [at[0] + Math.cos(a) * h * 0.55, h, at[2] + Math.sin(a) * h * 0.55], 0.03, 0.008, 4) } }
+  for (let i = 0; i < 26 * detail; i++) { const p = { x: 1 + R() * (m.w - 2), y: 1 + R() * (m.h - 2) }; if (!free(p)) continue; const at = X(p, 0.05), a = R() * 3; if (i % 3) k.box(i % 2 ? rusty : plateP, [0.5 + R() * 0.7, 0.05, 0.3 + R() * 0.4], at, [R() * 0.16, a, R() * 0.16]); else for (let b = 0; b < 6; b++) k.ring(girder, 0.11, 0.03, [at[0] + Math.cos(a) * b * 0.17, 0.05, at[2] + Math.sin(a) * b * 0.17], [b % 2 ? Math.PI / 2 : 0.5, a, 0]) }
   for (let i = 0; i < 190 * detail; i++) {
     const p = { x: R() * m.w, y: R() * m.h }
     if (!free(p)) continue
@@ -180,7 +193,7 @@ function bulwark(k: Kit, q: Vec[], X: At, R: () => number) {
   for (let i = 1; i < n; i += 2) { const o = P((i + 0.5) / n, 1.0); k.box(i % 4 === 1 ? rusty : plateP, [L / n - 0.12, 0.5, 0.07], X(o, 0.34), [0, yaw, 0]) }
   for (const u of [0.02, 0.98]) k.rod(girder, X(P(u, 0.5), 0), X(P(u, 0.5), 1.5), 0.12, 0.1, 6).ball(u < 0.5 ? sodium : girder, 0.12, X(P(u, 0.5), 1.58))
 }
-/** Bloque del tablero y ruinas del entorno. Los volúmenes altos quedan al fondo de las dos vistas. */
+/** Bloque del tablero con su marco graduado y las rocas del foso. */
 export function slabGeometry(m: GameMap): THREE.BufferGeometry {
   const k = new Kit({ detail: 1 }), R = rng(5), layers: [string, number, number][] = [['#4b463a', -0.8, 0.6], ['#3a3932', -1.3, 0.5], ['#2b2d2a', -1.9, 0.7]]
   layers.forEach(([c, y, h], i) => k.box({ c, rough: 1 }, [m.w + 0.3 + i * 0.7, h, m.h + 0.3 + i * 0.7], [0, y - h / 2 + 0.3, 0]))
@@ -192,10 +205,7 @@ export function slabGeometry(m: GameMap): THREE.BufferGeometry {
     for (const t of [1, -1]) k.lathe(B, [[0.6, 0], [0.6, 0.5], [0.42, 0.66], [0, 0.7]], [s * (m.w / 2 + 0.2), -0.35, t * (m.h / 2 + 0.2)], [0, 0, 0], 1, 8)
   }
   for (let i = 0; i < 100; i++) { const a = R() * 6.28, r = 0.4 + R() * 1.7, x = Math.cos(a), z = Math.sin(a), t = Math.min((m.w / 2 + 1.7) / Math.abs(x), (m.h / 2 + 1.7) / Math.abs(z)); k.ball(i % 2 ? stone2 : { c: '#3b3c38', rough: 1 }, [r, r * 0.6, r * 0.8], [x * (t + R() * 4), -2 + R() * 0.3, z * (t + R() * 4)], [0, R() * 3, 0]) }
-  const pylon = (x: number, z: number, h: number) => { for (const a of [1, -1]) for (const b of [1, -1]) k.rod(girder, [x + a * 1.3, -2, z + b * 1.3], [x + a * 0.35, h, z + b * 0.35], 0.16, 0.1, 5); for (let i = 1; i < 6; i++) { const f = i / 6, w = 1.3 - 0.95 * f, y = -2 + (h + 2) * f; for (const s of [1, -1]) k.rod(rusty, [x - w, y, z + s * w], [x + w, y + 0.9, z + s * w], 0.06, 0.06, 4).rod(rusty, [x + s * w, y, z - w], [x + s * w, y + 0.9, z + w], 0.06, 0.06, 4) } k.box(plateP, [1.5, 0.4, 1.5], [x, h, z]).ball(sodium, 0.32, [x, h + 0.6, z]) }
-  const hulk = (x: number, z: number, L: number, ry: number) => { const c = Math.cos(ry), s = Math.sin(ry), at = (u: number, y: number, w: number): P3 => [x + u * c + w * s, y, z - u * s + w * c]; k.box(rusty, [L, 3.2, L * 0.24], at(0, -0.9, 0), [0.14, ry, 0.06]).box(plateP, [L * 0.3, 2.6, L * 0.19], at(-L * 0.26, 1.7, 0), [0.14, ry, 0.06]).rod(girder, at(-L * 0.2, 2.5, 0), at(-L * 0.17, 6, 0.6), 0.55, 0.5, 10).rod(girder, at(L * 0.2, 0.5, 0), at(L * 0.24, 6.5, 0.8), 0.14, 0.08, 6); for (let i = 0; i < 6; i++) k.ball(i % 3 ? girder : sodium, 0.18, at(-L * 0.4 + i * L * 0.15, 0.1, L * 0.125)) }
-  const N = -m.h / 2, O = m.w / 2
-  pylon(-m.w * 0.36, N - 9, 10); pylon(m.w * 0.12, N - 12, 13); pylon(O + 10, m.h * 0.22, 11); hulk(-m.w * 0.1, N - 14, 19, 0.2); hulk(m.w * 0.4, N - 9, 13, -0.35); hulk(O + 14, -m.h * 0.12, 16, 1.3)
-  k.tube(girder, [[-m.w * 0.36, 9.6, N - 9], [-m.w * 0.12, 7.6, N - 10.5], [m.w * 0.12, 12.6, N - 12]], 0.05, 0.05)
+  // Cables y chatarra entre las rocas del foso.
+  for (let i = 0; i < 14; i++) { const a = i * 0.45 + 0.2, x = Math.cos(a), z = Math.sin(a), t = Math.min((m.w / 2 + 1) / Math.abs(x), (m.h / 2 + 1) / Math.abs(z)), o = t + 2.6, b = a + 0.12; k.tube(i % 2 ? girder : rusty, [[x * t, -0.7, z * t], [x * (t + 1), -1.2, z * (t + 1)], [Math.cos(b) * o, -1.9, Math.sin(b) * o]], 0.12, 0.09); if (i % 3 === 0) k.box(plateP, [1.6, 0.12, 1.1], [x * (t + 2), -1.75, z * (t + 2)], [0.35, a, 0.2]) }
   return k.build()
 }

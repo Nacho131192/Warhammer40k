@@ -17,3 +17,4 @@ Thumbs.db
 # Paquetes de datos privados: nunca al repositorio
 /datos-locales/
 *.paquete.json
+/arte/out/

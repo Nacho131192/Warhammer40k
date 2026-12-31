@@ -45,6 +45,9 @@ export class Session {
   /** Armas excluidas de la próxima descarga (reparto de fuego). */
   held = new Set<string>()
   private dead = false
+  private readonly gameId = crypto.randomUUID()
+  /** Se llama una vez, al terminar la partida. */
+  static onFinish: (s: GameState, id: string) => void = () => {}
 
   constructor(public state: GameState) { this.autoSelect(); this.schedule(700) }
   /** React monta los efectos dos veces en desarrollo: `start` permite reanudar tras `stop`. */
@@ -252,6 +255,7 @@ export class Session {
     if (rolls.length || !this.myTurn) this.selectedId = null // deja sitio para leer la tirada
     this.autoSelect()
     store.saveGame(r.state.phase === 'fin' ? null : r.state)
+    if (r.state.phase === 'fin') Session.onFinish(r.state, this.gameId)
     // Tras una tirada del jugador, la IA deja tiempo para leer el resultado.
     this.schedule(this.waitFor(r.events) + (rolls.length && !before.players[before.active].ai ? 1100 * PACE[store.settings.speed] : 0))
     return true

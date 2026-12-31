@@ -26,7 +26,10 @@ function write(k: string, v: unknown): boolean {
 type Listener = () => void
 class Store {
   settings: Settings = { ...DEFAULTS, ...read<Partial<Settings>>(K.settings, {}) }
-  armies: ArmyList[] = read<ArmyList[]>(K.armies, [])
+  /** Copia de trabajo: la guarda y la sincroniza la cuenta (src/account). */
+  armies: ArmyList[] = []
+  onArmy: (a: ArmyList | null, id: string) => void = () => {}
+  onSettings: (s: Settings) => void = () => {}
   /** Datos privados: viven en este navegador y nunca salen de él. */
   packs: Pack[] = []
   version = 0
@@ -38,7 +41,6 @@ class Store {
       const r = parsePack(JSON.stringify(p), this.taken())
       if (r.pack) this.packs.push(r.pack)
     }
-    if (!Array.isArray(this.armies)) this.armies = []
   }
   subscribe = (f: Listener) => { this.subs.add(f); return () => { this.subs.delete(f) } }
   snapshot = () => this.version
@@ -51,13 +53,22 @@ class Store {
     return { factions: [...BUILTIN, ...rest.flatMap(p => p.factions)].map(f => f.id), scenarios: [...SCENARIOS, ...rest.flatMap(p => p.scenarios)].map(x => x.id) }
   }
   faction(id: string) { return this.factions.find(f => f.id === id) }
-  setSettings(p: Partial<Settings>) { this.settings = { ...this.settings, ...p }; write(K.settings, this.settings); this.bump() }
+  setSettings(p: Partial<Settings>) { this.settings = { ...this.settings, ...p }; write(K.settings, this.settings); this.onSettings(this.settings); this.bump() }
+  /** Listas guardadas por versiones sin perfil. */
+  legacyArmies(): ArmyList[] { const a = read<ArmyList[]>(K.armies, []); return Array.isArray(a) ? a.filter(x => x && typeof x.id === 'string' && Array.isArray(x.units)) : [] }
+  /** La cuenta ha cambiado o ha llegado algo de la nube. Solo se aceptan ajustes conocidos y del mismo tipo. */
+  replaceFromAccount(armies: ArmyList[], settings: Record<string, unknown>) {
+    this.armies = armies
+    const ok = Object.entries(settings).filter(([k, v]) => k in DEFAULTS && typeof v === typeof DEFAULTS[k as keyof Settings] && v !== null)
+    if (ok.length) { this.settings = { ...this.settings, ...Object.fromEntries(ok) }; write(K.settings, this.settings) }
+    this.bump()
+  }
   saveArmy(a: ArmyList): boolean {
     const i = this.armies.findIndex(x => x.id === a.id)
     this.armies = i < 0 ? [...this.armies, a] : this.armies.map(x => (x.id === a.id ? a : x))
-    const ok = write(K.armies, this.armies); this.bump(); return ok
+    this.onArmy(a, a.id); this.bump(); return true
   }
-  deleteArmy(id: string) { this.armies = this.armies.filter(a => a.id !== id); write(K.armies, this.armies); this.bump() }
+  deleteArmy(id: string) { this.armies = this.armies.filter(a => a.id !== id); this.onArmy(null, id); this.bump() }
   /** Importa o actualiza un paquete. `saved` es false si solo dura esta sesión. */
   importPack(raw: string): { pack?: Pack; saved: boolean; errors: string[] } {
     let id: string | undefined

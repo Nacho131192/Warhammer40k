@@ -25,6 +25,10 @@ Abre http://localhost:5173. Para jugar desde el móvil en la misma red wifi, usa
 | `npm run simular -- 6 1000` | Partidas IA contra IA (6 por cruce, 1000 puntos) para medir el equilibrio |
 | `sh scripts/simular-paralelo.sh 14 1000` | Lo mismo, repartido en 8 procesos |
 
+## Cuentas en la nube (opcional)
+
+Sin configurar nada, el juego funciona en modo invitado y guarda el perfil en el navegador. Para activar las cuentas con Supabase, sigue [docs/CUENTAS.md](docs/CUENTAS.md).
+
 ## Controles
 
 | Acción | Ratón y teclado | Táctil |
