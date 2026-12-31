@@ -14,6 +14,8 @@ export interface BoardScene {
   ghost: Ghost | null
   measure: { a: Vec; b: Vec } | null
   motion: boolean
+  /** Esquema de color de cada bando. La carta 2D lo ignora. */
+  livery?: [string, string]
 }
 /** Márgenes en píxeles que ocupa la interfaz alrededor del tablero. */
 export interface Inset { top: number; bottom: number; left: number; right: number }
@@ -32,6 +34,8 @@ export interface BoardRenderer {
   /** Giro e inclinación en radianes. La vista 2D lo ignora. */
   rotate(dx: number, dy: number): void
   toggleTop(): void
+  /** Lleva la vista a un punto solo si está fuera del hueco libre, salvo con `force`. */
+  focus(p: Vec, force?: boolean): void
   fit(): void
   destroy(): void
 }

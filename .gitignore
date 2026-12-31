@@ -13,3 +13,7 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 .claude/
+
+# Paquetes de datos privados: nunca al repositorio
+/datos-locales/
+*.paquete.json

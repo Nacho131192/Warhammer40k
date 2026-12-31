@@ -25,21 +25,33 @@ La interfaz habla con el tablero mediante `BoardRenderer` (`src/render/types.ts`
 
 - `src/render/canvas2d.ts`: carta náutica 2D. Es también el recurso si WebGL falla o se pierde.
 - `src/render3d/`: Three.js, en un paquete aparte que solo se descarga si se usa.
-  - `kit.ts`: piezas básicas y material PBR único, con color, metal, rugosidad y emisión por vértice.
-  - `models.ts`: las 32 miniaturas. Las facciones propias usan un modelo genérico por tipo de unidad.
-  - `terrain.ts`: suelo, canales, agua y escenografía. Las alturas son solo visuales.
+  - `kit.ts`: piezas con aristas achaflanadas y material PBR único (color, metal, rugosidad, emisión y desgaste por vértice).
+  - `models.ts`: 32 miniaturas en tres niveles de detalle, con torretas articuladas. `liveries.ts`: esquemas de color.
+  - `terrain.ts`: suelo húmedo, canales y escenografía. Las alturas son solo visuales.
+  - `fx.ts`: ceniza, humo, ondas, columnas de energía, dados, oclusión ambiental y etalonaje.
   - `overlay.ts`: alcance, zonas y mediciones pintados sobre el suelo.
-  - `board3d.ts`: cámara, luces, animación, efectos y rótulos.
+  - `board3d.ts`: cámara, luces, animación, calidades y rótulos.
 
-Cada modelo es una malla instanciada, así que el número de llamadas de dibujo depende de los tipos de unidad y no de las figuras.
+**Dirección de arte.** Lecho marino industrial y oscuro: latón, óxido, alquitrán y ladrillo sobre barro, con lámparas de sodio. El suelo queda en valores medios y las tropas llevan aristas claras y contraluz frío. El magenta y el azul se reservan para los bandos, que además se distinguen en la interfaz por la forma de su marca.
 
-| Calidad | Resolución máxima | Sombras | Luz ambiental | Posproceso |
-| --- | --- | --- | --- | --- |
-| Bajo | 1× | No | No | No |
-| Medio | 1,5× | 1536 px | Sí | No |
-| Alto | 2× | 3072 px | Sí | Resplandor y antialias 4× |
+**Por qué no hay glTF, Draco ni KTX2.** Comprimen archivos descargados, y aquí mallas y materiales se generan por código: no hay modelos ni texturas que bajar. Si algún día se añaden modelos esculpidos, entran por `modelFor`, que devuelve cuerpo, partes articuladas y altura.
 
-Si durante la acción caen los fotogramas, la resolución interna baja sola hasta el 60 %.
+**Instancias y LOD.** Cada modelo y nivel de detalle es una malla instanciada. El nivel depende de los píxeles que ocupa una pulgada en pantalla.
+
+| Calidad | Resolución máxima | Sombras | Material con desgaste | Ceniza y humo | Posproceso |
+| --- | --- | --- | --- | --- | --- |
+| Bajo | 1× | De contacto | No | No | No |
+| Medio | 1,5× | 1536 px | Sí | Sí | No |
+| Alto | 1,75× | 2560 px | Sí | Sí | Resplandor, etalonaje y antialias 4× |
+| Ultra | 2× | 4096 px | Sí | Sí | Lo anterior y oclusión ambiental |
+
+La resolución interna baja sola hasta el 55 % si caen los fotogramas y se recupera después. `__board.benchmark()` mide el coste por fotograma en modo desarrollo.
+
+**Caché.** `public/sw.js` guarda los recursos con hash; las páginas se piden siempre primero a la red.
+
+## Audio
+
+`src/app/audio.ts` sintetiza todo con WebAudio, sin archivos. Hay un bus de efectos y otro de música, con limitador. El contexto arranca con el primer gesto del usuario y se suspende al ocultar la pestaña.
 
 ## Límites conocidos
 

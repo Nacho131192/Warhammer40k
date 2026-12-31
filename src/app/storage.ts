@@ -1,11 +1,12 @@
-import type { ArmyList, Faction, GameState } from '../engine/types'
+import type { ArmyList, Faction, GameState, ScenarioDef } from '../engine/types'
 import { BUILTIN } from '../data/factions'
-import { parseFaction } from '../engine/custom'
+import { SCENARIOS } from '../data/maps'
+import { packToJson, parsePack, type Pack } from '../engine/pack'
 
-export type Graphics = 'auto' | 'carta' | 'bajo' | 'medio' | 'alto'
-export interface Settings { speed: 'lenta' | 'normal' | 'rapida'; sound: boolean; volume: number; confirmEnd: boolean; motion: boolean; textScale: number; graphics: Graphics }
+export type Graphics = 'auto' | 'carta' | 'bajo' | 'medio' | 'alto' | 'ultra'
+export interface Settings { speed: 'lenta' | 'normal' | 'rapida'; sound: boolean; volume: number; music: number; confirmEnd: boolean; motion: boolean; textScale: number; graphics: Graphics; liveries: Record<string, string> }
 export const DEFAULTS: Settings = {
-  speed: 'normal', sound: true, volume: 0.5, confirmEnd: true, textScale: 1, graphics: 'auto',
+  speed: 'normal', sound: true, volume: 0.6, music: 0.4, confirmEnd: true, textScale: 1, graphics: 'auto', liveries: {},
   motion: typeof matchMedia === 'undefined' || !matchMedia('(prefers-reduced-motion: reduce)').matches,
 }
 /** Automático: medio en móviles y tabletas, alto en escritorio con holgura. */
@@ -14,7 +15,7 @@ export function graphicsTier(g: Graphics): Exclude<Graphics, 'auto'> {
   const touch = matchMedia('(pointer: coarse)').matches, cores = navigator.hardwareConcurrency ?? 4
   return touch ? (cores >= 6 ? 'medio' : 'bajo') : cores >= 8 ? 'alto' : 'medio'
 }
-const K = { settings: 'bajamar.ajustes', armies: 'bajamar.ejercitos', factions: 'bajamar.facciones', game: 'bajamar.partida' }
+const K = { settings: 'bajamar.ajustes', armies: 'bajamar.ejercitos', factions: 'bajamar.facciones', packs: 'bajamar.paquetes', game: 'bajamar.partida' }
 function read<T>(k: string, fallback: T): T {
   try { const v = localStorage.getItem(k); return v ? (JSON.parse(v) as T) : fallback } catch { return fallback }
 }
@@ -26,19 +27,29 @@ type Listener = () => void
 class Store {
   settings: Settings = { ...DEFAULTS, ...read<Partial<Settings>>(K.settings, {}) }
   armies: ArmyList[] = read<ArmyList[]>(K.armies, [])
-  custom: Faction[] = []
+  /** Datos privados: viven en este navegador y nunca salen de él. */
+  packs: Pack[] = []
   version = 0
   private subs = new Set<Listener>()
   constructor() {
-    const raw = read<unknown[]>(K.factions, [])
-    // Se revalida al cargar: el almacenamiento puede venir de otra versión.
-    for (const f of Array.isArray(raw) ? raw : []) { const r = parseFaction(JSON.stringify(f), BUILTIN.map(b => b.id)); if (r.faction) this.custom.push(r.faction) }
+    // Se revalida al cargar: el almacenamiento puede venir de otra versión. Las facciones sueltas antiguas se convierten.
+    const saved = read<unknown>(K.packs, null), old = read<unknown>(K.factions, [])
+    for (const p of Array.isArray(saved) ? saved.map(x => ({ formato: 'bajamar-paquete', ...x })) : Array.isArray(old) ? old : []) {
+      const r = parsePack(JSON.stringify(p), this.taken())
+      if (r.pack) this.packs.push(r.pack)
+    }
     if (!Array.isArray(this.armies)) this.armies = []
   }
   subscribe = (f: Listener) => { this.subs.add(f); return () => { this.subs.delete(f) } }
   snapshot = () => this.version
   private bump() { this.version++; this.subs.forEach(f => f()) }
-  get factions(): Faction[] { return [...BUILTIN, ...this.custom] }
+  get factions(): Faction[] { return [...BUILTIN, ...this.packs.flatMap(p => p.factions)] }
+  get scenarios(): ScenarioDef[] { return [...SCENARIOS, ...this.packs.flatMap(p => p.scenarios)] }
+  /** Identificadores ocupados, sin contar el paquete que se va a sustituir. */
+  private taken(except?: string) {
+    const rest = this.packs.filter(p => p.id !== except)
+    return { factions: [...BUILTIN, ...rest.flatMap(p => p.factions)].map(f => f.id), scenarios: [...SCENARIOS, ...rest.flatMap(p => p.scenarios)].map(x => x.id) }
+  }
   faction(id: string) { return this.factions.find(f => f.id === id) }
   setSettings(p: Partial<Settings>) { this.settings = { ...this.settings, ...p }; write(K.settings, this.settings); this.bump() }
   saveArmy(a: ArmyList): boolean {
@@ -47,8 +58,19 @@ class Store {
     const ok = write(K.armies, this.armies); this.bump(); return ok
   }
   deleteArmy(id: string) { this.armies = this.armies.filter(a => a.id !== id); write(K.armies, this.armies); this.bump() }
-  addFaction(f: Faction): boolean { this.custom = [...this.custom.filter(x => x.id !== f.id), f]; const ok = write(K.factions, this.custom); this.bump(); return ok }
-  deleteFaction(id: string) { this.custom = this.custom.filter(f => f.id !== id); write(K.factions, this.custom); this.bump() }
+  /** Importa o actualiza un paquete. `saved` es false si solo dura esta sesión. */
+  importPack(raw: string): { pack?: Pack; saved: boolean; errors: string[] } {
+    let id: string | undefined
+    try { id = (JSON.parse(raw) as { id?: string } | null)?.id } catch { /* parsePack explica el error */ }
+    const r = parsePack(raw, this.taken(id))
+    if (!r.pack) return { saved: false, errors: r.errors }
+    const p = r.pack, i = this.packs.findIndex(x => x.id === p.id)
+    this.packs = i < 0 ? [...this.packs, p] : this.packs.map(x => (x.id === p.id ? p : x))
+    const saved = write(K.packs, this.packs); this.bump()
+    return { pack: p, saved, errors: [] }
+  }
+  exportPack(id: string) { const p = this.packs.find(x => x.id === id); return p ? packToJson(p) : '' }
+  deletePack(id: string) { this.packs = this.packs.filter(p => p.id !== id); write(K.packs, this.packs); this.bump() }
   saveGame(s: GameState | null) { if (s) write(K.game, s); else try { localStorage.removeItem(K.game) } catch { /* sin almacenamiento */ } }
   loadGame(): GameState | null {
     const g = read<GameState | null>(K.game, null)

@@ -608,7 +608,12 @@ export function autoPlace(s: GameState, p: PlayerId, rng: Rng, limit = Infinity)
         if (spots) best = { spots, w: 0 }
       }
     }
-    if (!best) throw new RuleError(`${u.name} no cabe en la zona de despliegue`)
+    if (!best) {
+      // Sin hueco no se bloquea la partida: espera fuera, aunque supere el límite de reservas.
+      u.reserve = true
+      log(s, p, `${u.name} no cabe en la zona y queda en reserva.`, 'info')
+      return
+    }
     u.figures.forEach((f, i) => { f.pos = { ...best!.spots[i] } })
     u.deployed = true
   })

@@ -1,6 +1,8 @@
 import type { Faction } from '../engine/types'
 const P = {
   atras: 'M15 5l-7 7 7 7', deshacer: 'M9 7L4 12l5 5M4 12h10a6 6 0 010 12', regla: 'M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2', encajar: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  audio: 'M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11',
+  mudo: 'M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6',
   camara: 'M12 3v5M12 16v5M3 12h5M16 12h5M12 9a3 3 0 100 6 3 3 0 000-6',
   registro: 'M5 5h14M5 10h14M5 15h9M5 20h6', menu: 'M4 7h16M4 12h16M4 17h16', cerrar: 'M6 6l12 12M18 6L6 18', mas: 'M12 5v14M5 12h14', menos: 'M5 12h14',
   basura: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', aviso: 'M12 4l9 16H3zM12 10v4M12 17v.5', ok: 'M5 13l4 4L19 7', dado: 'M12 3l8 6-3 11H7L4 9zM4 9h16M12 3v6l-5 11M12 9l5 11', orden: 'M6 21V4l12 4-12 5',

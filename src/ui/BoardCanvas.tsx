@@ -14,12 +14,14 @@ const TAP = (e: React.PointerEvent) => (e.pointerType === 'mouse' ? 5 : 10)
 export function BoardCanvas({ session: s, inset, api }: { session: Session; inset: Inset; api: React.RefObject<BoardRenderer | null> }) {
   const box = useRef<HTMLDivElement>(null), st = useStore(), tier = graphicsTier(st.settings.graphics)
   const [hoverId, setHover] = useState<string | null>(null)
-  const [ready, setReady] = useState(0), [failed, setFailed] = useState(false)
+  const [ready, setReady] = useState(0), [failed, setFailed] = useState(false), [load, setLoad] = useState(0)
+  const livery = s.state.players.map(p => st.settings.liveries[p.factionId] ?? 'base') as [string, string]
   const pts = useRef(new Map<number, { x: number; y: number; sx: number; sy: number }>()), mode = useRef<Mode>('none')
   const kind = failed ? 'carta' : tier
 
   // El módulo 3D se descarga solo si se va a usar. Si WebGL falla, se pasa a la carta 2D.
   useEffect(() => {
+    setReady(0); setLoad(0)
     let live = true, off = () => {}, r: BoardRenderer | null = null
     const el = box.current!
     const mount = (x: BoardRenderer) => {
@@ -29,7 +31,12 @@ export function BoardCanvas({ session: s, inset, api }: { session: Session; inse
     }
     const flat = (why: string) => { if (!live) return; setFailed(true); s.say(why) }
     if (kind === 'carta') mount(new CanvasBoard(el))
-    else import('../render3d/board3d').then(({ Board3D }) => { if (live) mount(new Board3D(el, kind)) }).catch(() => flat('Este dispositivo no puede mostrar el 3D. Se usa la carta.'))
+    else import('../render3d/board3d').then(async ({ Board3D }) => {
+      if (!live) return
+      const b = r = new Board3D(el, kind)
+      await b.prepare(s.state, livery, p => { if (live) setLoad(p) })
+      if (live) mount(b)
+    }).catch(() => flat('Este dispositivo no puede mostrar el 3D. Se usa la carta.'))
     const wheel = (e: WheelEvent) => { e.preventDefault(); const b = el.getBoundingClientRect(); r?.zoom(Math.exp(-e.deltaY * 0.0015), e.clientX - b.left, e.clientY - b.top) }
     const lost = () => flat('Se ha perdido el contexto gráfico. Se usa la carta.')
     el.addEventListener('wheel', wheel, { passive: false }); el.addEventListener('gl-lost', lost)
@@ -53,7 +60,7 @@ export function BoardCanvas({ session: s, inset, api }: { session: Session; inse
     api.current?.setScene({
       state: s.state, selectedId: s.selectedId, targetId: s.targetId, hoverId, ready: new Set(phase === 'despliegue' ? [] : s.pending.map(x => x.id)), targets,
       reach: u && phase === 'maniobra' && !u.reserve ? { field: s.fieldFor(u), walk: moveOf(s.state, u), run: runOf(s.state, u) } : null,
-      ranges: guns, ghost: s.ghost, measure: s.measure, motion: st.settings.motion,
+      ranges: guns, ghost: s.ghost, measure: s.measure, motion: st.settings.motion, livery,
     })
   }, [s.version, hoverId, st.settings.motion, ready])
 
@@ -122,7 +129,7 @@ export function BoardCanvas({ session: s, inset, api }: { session: Session; inse
       aria-label="Tablero. Usa Tab para pasar de unidad e Intro para confirmar."
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onContextMenu={e => e.preventDefault()}
       onPointerLeave={() => { if (hoverId) setHover(null); if (!pts.current.size) s.clearHover() }}>
-      {!ready && <p className="loading">Montando el tablero…</p>}
+      {!ready && <div className="loading" role="progressbar" aria-label="Preparando el tablero" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(load * 100)}><p>{load < 0.3 ? 'Drenando el lecho' : load < 0.86 ? 'Formando las unidades' : 'Encendiendo las balizas'}</p><div><i style={{ transform: `scaleX(${Math.max(0.04, load)})` }} /></div></div>}
     </div>
   )
 }

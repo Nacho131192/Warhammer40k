@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { BUILTIN } from '../data/factions'
-import { parseFaction } from '../engine/custom'
+import { packToJson } from '../engine/pack'
+import { SCENARIOS } from '../data/maps'
 import { play } from '../app/audio'
 import { graphicsTier } from '../app/storage'
 import { DeleteButton } from './Builder'
@@ -15,14 +16,20 @@ function download(name: string, text: string) {
 export function Options() {
   const st = useStore(), s = st.settings, file = useRef<HTMLInputElement>(null)
   const [msg, setMsg] = useState<{ ok: boolean; lines: string[] } | null>(null)
-  const load = async (f?: File) => {
-    if (!f) return
-    const r = parseFaction(await f.text(), BUILTIN.map(b => b.id))
-    if (!r.faction) return setMsg({ ok: false, lines: r.errors })
-    const ok = st.addFaction(r.faction)
-    setMsg({ ok, lines: [ok ? `${r.faction.name} está lista para jugar.` : 'La facción funciona en esta sesión, pero el navegador no permite guardarla.'] })
+  const [over, setOver] = useState(false)
+  const load = async (files?: FileList | null) => {
+    const lines: string[] = []; let ok = true
+    for (const f of [...(files ?? [])]) {
+      const r = st.importPack(await f.text())
+      if (!r.pack) { ok = false; lines.push(...r.errors.map(e => `${f.name}: ${e}`)) }
+      else lines.push(r.saved ? `${r.pack.name} está listo.` : `${r.pack.name} funciona en esta sesión, pero no cabe en el almacenamiento del navegador.`)
+    }
+    if (lines.length) setMsg({ ok, lines })
   }
-  const template = () => { const t = structuredClone(BUILTIN[0]); t.id = 'mi-faccion'; t.name = 'Mi facción'; t.glyph = 'rosa'; download('faccion-plantilla.json', JSON.stringify(t, null, 2)) }
+  const template = () => {
+    const f = structuredClone(BUILTIN[0]); f.id = 'mi-faccion'; f.name = 'Mi facción'; f.glyph = 'rosa'
+    download('paquete-plantilla.json', packToJson({ id: 'mi-paquete', name: 'Mi paquete', factions: [f], scenarios: [{ ...structuredClone(SCENARIOS[0]), id: 'mi-escenario', name: 'Mi escenario' }], notes: [{ title: 'Mi nota', body: 'Texto de consulta. Aparece en Reglas y facciones.', source: 'De dónde sale este dato' }] }))
+  }
   const Row = ({ name, hint, children }: { name: string; hint?: string; children: React.ReactNode }) => <div className="opt"><div><b>{name}</b>{hint && <p className="hint">{hint}</p>}</div>{children}</div>
   return (
     <Page title="Opciones">
@@ -31,20 +38,27 @@ export function Options() {
         {Row({ name: 'Ritmo de la IA', hint: 'Cuánto espera entre una acción y la siguiente.', children: <Choice label="Ritmo" value={s.speed} onChange={speed => st.setSettings({ speed })} options={[{ v: 'lenta', name: 'Pausado' }, { v: 'normal', name: 'Normal' }, { v: 'rapida', name: 'Rápido' }]} /> })}
         {Row({ name: 'Avisar al terminar fase', hint: 'Si quedan unidades sin actuar, pide confirmación.', children: <Toggle label="Avisar al terminar fase" on={s.confirmEnd} set={confirmEnd => st.setSettings({ confirmEnd })} /> })}
         <h2>Presentación</h2>
-        {Row({ name: 'Gráficos', hint: `En automático, este equipo usa ${{ carta: 'la carta 2D', bajo: 'calidad baja', medio: 'calidad media', alto: 'calidad alta' }[graphicsTier('auto')]}. La carta es el tablero plano.`, children: <Choice label="Gráficos" value={s.graphics} onChange={graphics => st.setSettings({ graphics })} options={[{ v: 'auto', name: 'Automático' }, { v: 'bajo', name: 'Bajo' }, { v: 'medio', name: 'Medio' }, { v: 'alto', name: 'Alto' }, { v: 'carta', name: 'Carta 2D' }]} /> })}
+        {Row({ name: 'Gráficos', hint: `En automático, este equipo usa ${{ carta: 'la carta 2D', bajo: 'calidad baja', medio: 'calidad media', alto: 'calidad alta', ultra: 'calidad ultra' }[graphicsTier('auto')]}. Ultra pide una tarjeta gráfica dedicada. La carta es el tablero plano.`, children: <Choice label="Gráficos" value={s.graphics} onChange={graphics => st.setSettings({ graphics })} options={[{ v: 'auto', name: 'Automático' }, { v: 'bajo', name: 'Bajo' }, { v: 'medio', name: 'Medio' }, { v: 'alto', name: 'Alto' }, { v: 'ultra', name: 'Ultra' }, { v: 'carta', name: 'Carta 2D' }]} /> })}
         {Row({ name: 'Animaciones', children: <Toggle label="Animaciones" on={s.motion} set={motion => st.setSettings({ motion })} /> })}
         {Row({ name: 'Tamaño del texto', children: <Choice label="Tamaño del texto" value={s.textScale} onChange={textScale => st.setSettings({ textScale })} options={[{ v: 1, name: 'Normal' }, { v: 1.12, name: 'Grande' }, { v: 1.25, name: 'Muy grande' }]} /> })}
-        {Row({ name: 'Sonido', children: <Toggle label="Sonido" on={s.sound} set={sound => { st.setSettings({ sound }); if (sound) play('order') }} /> })}
-        {s.sound && Row({ name: 'Volumen', children: <input type="range" min={0} max={1} step={0.05} value={s.volume} aria-label="Volumen" onChange={e => st.setSettings({ volume: Number(e.target.value) })} onPointerUp={() => play('dice')} /> })}
+        <h2>Sonido</h2>
+        {Row({ name: 'Activado', children: <Toggle label="Sonido" on={s.sound} set={sound => st.setSettings({ sound })} /> })}
+        {s.sound && Row({ name: 'Efectos', children: <Slider label="Volumen de efectos" v={s.volume} set={volume => st.setSettings({ volume })} done={() => play('dice')} /> })}
+        {s.sound && Row({ name: 'Música', hint: 'Se genera al momento y se tensa en las fases de combate.', children: <Slider label="Volumen de la música" v={s.music} set={music => st.setSettings({ music })} /> })}
       </section>
       <section className="block">
-        <h2>Facciones propias</h2>
-        <p>Una facción es un archivo JSON con sus unidades, armas, doctrinas y órdenes. Descarga la plantilla, cámbiala y vuelve a cargarla. Se queda en este navegador.</p>
-        <div className="row-actions"><button className="btn" onClick={template}>Descargar plantilla</button><button className="btn primary" onClick={() => file.current?.click()}>Cargar facción</button><input ref={file} type="file" accept=".json,application/json" hidden onChange={e => { void load(e.target.files?.[0]); e.target.value = '' }} /></div>
+        <h2>Paquetes de datos privados</h2>
+        <p>Un paquete es un archivo JSON con facciones, escenarios y notas de consulta. Se guarda solo en este navegador: no se envía a ningún sitio ni forma parte de la web.</p>
+        <div className="drop" data-over={over} onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={e => { e.preventDefault(); setOver(false); void load(e.dataTransfer.files) }}>
+          <p>Arrastra aquí tus archivos, o elígelos.</p>
+          <div className="row-actions"><button className="btn primary" onClick={() => file.current?.click()}>Cargar paquete</button><button className="btn" onClick={template}>Descargar plantilla</button></div>
+          <input ref={file} type="file" multiple accept=".json,application/json" hidden onChange={e => { void load(e.target.files).then(() => { if (file.current) file.current.value = '' }) }} />
+        </div>
         {msg && <ul className={msg.ok ? 'legal' : 'issues'} role="status">{msg.lines.map(l => <li key={l}>{l}</li>)}</ul>}
-        <ul className="army-list">{st.custom.map(f => <li key={f.id}><Glyph g={f.glyph} s={32} /><span className="army-open"><b>{f.name}</b><span>{f.units.length} unidades</span></span><button className="btn" onClick={() => download(`${f.id}.json`, JSON.stringify(f, null, 2))}>Exportar</button><DeleteButton label={`Borrar ${f.name}`} onDelete={() => st.deleteFaction(f.id)} /></li>)}</ul>
+        <ul className="army-list">{st.packs.map(p => <li key={p.id}><Glyph g={p.factions[0]?.glyph ?? 'rosa'} s={32} /><span className="army-open"><b>{p.name}</b><span>{[[p.factions.length, 'facción', 'facciones'], [p.scenarios.length, 'escenario', 'escenarios'], [p.notes.length, 'nota', 'notas']].filter(x => x[0]).map(([n, a, b]) => `${n} ${n === 1 ? a : b}`).join(', ')}</span></span><button className="btn" onClick={() => download(`${p.id}.json`, st.exportPack(p.id))}>Exportar</button><DeleteButton label={`Borrar ${p.name}`} onDelete={() => st.deletePack(p.id)} /></li>)}</ul>
       </section>
     </Page>
   )
 }
 const Toggle = ({ label, on, set }: { label: string; on: boolean; set: (v: boolean) => void }) => <button className="toggle" role="switch" aria-checked={on} aria-label={label} onClick={() => set(!on)}><i /></button>
+export const Slider = ({ label, v, set, done }: { label: string; v: number; set: (v: number) => void; done?: () => void }) => <span className="slider"><input type="range" min={0} max={1} step={0.05} value={v} aria-label={label} onChange={e => set(Number(e.target.value))} onPointerUp={done} /><b>{Math.round(v * 100)}</b></span>

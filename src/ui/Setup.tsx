@@ -4,6 +4,7 @@ import { createGame, type SetupPlayer } from '../engine/game'
 import type { ArmyList, GameState, MandateId, PlayerState } from '../engine/types'
 import { boardFor, buildMap, MAP_DEFS, SCENARIOS } from '../data/maps'
 import { MANDATES } from '../data/orders'
+import { LIVERIES } from '../render3d/liveries'
 import { useStore } from './hooks'
 import { Glyph } from './icons'
 import { Choice, Page } from './parts'
@@ -22,7 +23,7 @@ export function Setup({ onStart }: { onStart: (s: GameState) => void }) {
   const [error, setError] = useState('')
   const set = (i: 0 | 1, p: Partial<Side>) => { setError(''); setSides(s => { const n = [...s] as [Side, Side]; n[i] = { ...n[i], ...p }; return n }) }
   const board = useMemo(() => buildMap(map, boardFor(limit)), [map, limit])
-  const sc = SCENARIOS.find(s => s.id === scenario)!
+  const sc = st.scenarios.find(s => s.id === scenario) ?? SCENARIOS[0]
   const lists = (side: Side) => st.armies.filter(a => a.factionId === side.factionId && a.limit <= limit)
 
   const start = () => {
@@ -53,7 +54,7 @@ export function Setup({ onStart }: { onStart: (s: GameState) => void }) {
           <Choice label="Mapa" value={map} onChange={setMap} options={MAP_DEFS.map(m => ({ v: m.id, name: m.name }))} />
           <p className="hint">{MAP_DEFS.find(m => m.id === map)!.desc} Tablero de {board.w}″ × {board.h}″.</p>
           <h2>Escenario</h2>
-          <Choice label="Escenario" value={scenario} onChange={setScenario} options={SCENARIOS.map(s => ({ v: s.id, name: s.name }))} />
+          <Choice label="Escenario" value={scenario} onChange={setScenario} options={st.scenarios.map(s => ({ v: s.id, name: s.name }))} />
           <p className="hint">{sc.desc}</p>
           <TideTable tide={sc.tide} />
           <h2>Tamaño</h2>
@@ -69,6 +70,7 @@ export function Setup({ onStart }: { onStart: (s: GameState) => void }) {
                 {st.factions.map(x => <button key={x.id} role="radio" aria-checked={x.id === f.id} onClick={() => set(i, { factionId: x.id, armyId: 'auto' })}><Glyph g={x.glyph} s={34} />{x.name}</button>)}
               </div>
               <p className="hint">{f.style}</p>
+              {LIVERIES[f.id] && <Choice label="Colores" value={st.settings.liveries[f.id] ?? 'base'} onChange={v => st.setSettings({ liveries: { ...st.settings.liveries, [f.id]: v } })} options={LIVERIES[f.id].map(l => ({ v: l.id, name: l.name }))} />}
               <label className="field">Ejército
                 <select value={side.armyId} onChange={e => set(i, { armyId: e.target.value })}>
                   <option value="auto">Automático de {limit} puntos</option>

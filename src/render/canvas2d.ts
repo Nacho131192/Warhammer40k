@@ -78,6 +78,11 @@ export class CanvasBoard implements BoardRenderer {
   pick(): string | null { return null }
   rotate() { /* la carta 2D no gira */ }
   toggleTop() { this.fit() }
+  focus(p: Vec, force = false) {
+    const q = this.px(p), i = this.inset, x0 = i.left + 40, x1 = this.w - i.right - 40, y0 = i.top + 40, y1 = this.h - i.bottom - 40
+    if (!force && q.x > x0 && q.x < x1 && q.y > y0 && q.y < y1) return
+    this.pan((x0 + x1) / 2 - q.x, (y0 + y1) / 2 - q.y)
+  }
   scale() { return this.k }
   pan(dx: number, dy: number) { this.ox += dx; this.oy += dy; this.touched = true; this.clamp(); this.dirty() }
   zoom(f: number, x: number, y: number) {

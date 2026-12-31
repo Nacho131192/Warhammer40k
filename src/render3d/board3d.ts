@@ -1,6 +1,7 @@
 /** Renderizador 3D. Cumple el mismo contrato que la carta 2D; no conoce ninguna regla. */
 import * as THREE from 'three'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
@@ -9,19 +10,22 @@ import { dist } from '../engine/geometry'
 import type { GameEvent, GameMap, GameState, Unit, Vec } from '../engine/types'
 import { figurePos, makeMove, progress, type MoveAnim } from '../render/anim'
 import type { BoardRenderer, BoardScene, Inset } from '../render/types'
-import { kitMaterial } from './kit'
-import { modelFor, SIDE } from './models'
+import { AoPass, ambientDust, beamMesh, contactMesh, Dice, GRADE, Smoke, waveMesh } from './fx'
+import { kitMaterial, type Model } from './kit'
+import { baseGeometry, type Lod, modelFor, SIDE } from './models'
 import { paintOverlay } from './overlay'
-import { groundGeometry, groundY, sceneryGeometry, slabGeometry, WATER_Y, waterGeometry } from './terrain'
+import { groundGeometry, groundMaterial, groundY, sceneryGeometry, slabGeometry, WATER_Y, waterGeometry } from './terrain'
 
-export type Quality = 'bajo' | 'medio' | 'alto'
+export type Quality = 'bajo' | 'medio' | 'alto' | 'ultra'
+/** lod: nivel más fino permitido; lodPx: píxeles por pulgada a partir de los cuales se usa cada nivel. */
 const TIERS = {
-  bajo: { dpr: 1, shadow: 0, detail: 0.6, tex: 12, env: false, post: false, bits: 120 },
-  medio: { dpr: 1.5, shadow: 1536, detail: 1, tex: 18, env: true, post: false, bits: 240 },
-  alto: { dpr: 2, shadow: 3072, detail: 1.25, tex: 28, env: true, post: true, bits: 420 },
+  bajo: { dpr: 1, shadow: 0, detail: 0.6, tex: 12, env: false, post: false, ao: 0, bits: 120, lod: 1, lodPx: [60, 26], dust: 0, smoke: 0, dice: 6 },
+  medio: { dpr: 1.5, shadow: 1536, detail: 0.85, tex: 18, env: true, post: false, ao: 0, bits: 220, lod: 0, lodPx: [46, 17], dust: 140, smoke: 60, dice: 10 },
+  alto: { dpr: 1.75, shadow: 2560, detail: 1, tex: 26, env: true, post: true, ao: 0, bits: 360, lod: 0, lodPx: [34, 13], dust: 300, smoke: 110, dice: 14 },
+  ultra: { dpr: 2, shadow: 4096, detail: 1.4, tex: 32, env: true, post: true, ao: 9, bits: 480, lod: 0, lodPx: [22, 9], dust: 560, smoke: 170, dice: 14 },
 } as const
 const FONT = "'Sofia Sans Semi Condensed Variable', sans-serif"
-interface Dying { geo: THREE.BufferGeometry; pos: Vec; y: number; yaw: number; t0: number; r: number; side: number }
+interface Dying { model: Model; pos: Vec; y: number; yaw: number; t0: number; r: number; side: number }
 interface Bit { p: THREE.Vector3; v: THREE.Vector3; t0: number; ms: number; size: number; color: THREE.Color; g: number; stretch: number }
 interface Pop { at: Vec; y: number; text: string; t0: number }
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), T = new THREE.Vector3(), COL = new THREE.Color()
@@ -43,66 +47,90 @@ export class Board3D implements BoardRenderer {
   private w = 1; private h = 1; private dpr = 1; private res = 1; private inset: Inset = { top: 0, bottom: 0, left: 0, right: 0 }
   private target = new THREE.Vector3(); private az = 0; private pol = 0.8; private d = 90; private touched = false; private top = false
   private moves = new Map<string, MoveAnim>(); private yaw = new Map<string, number>(); private dying: Dying[] = []; private live: Bit[] = []; private pops: Pop[] = []; private kick = new Map<string, number>()
+  private shown = false
   private raf = 0; private dirty = true; private last = 0; private slow = 0; private dead = false
+  private glide: { x: number; z: number } | null = null
+  private ambient = new THREE.HemisphereLight('#d5e8f2', '#8b8660', 1)
+  private contact: THREE.InstancedMesh; private beams: THREE.InstancedMesh; private waves: THREE.InstancedMesh
+  private smoke: Smoke | null = null; private dust: THREE.Points | null = null; private dice = new Dice()
+  private rim = new THREE.DirectionalLight('#7fb4e0', 1.1); private flash = new THREE.PointLight('#ffb35c', 0, 16, 1.6); private flashAt = -1e9
+  private rings: { p: THREE.Vector3; t0: number; r: number; c: string }[] = []
+  private aimTo = new Map<string, number>(); private aimNow = new Map<string, number>(); private grade: ShaderPass | null = null; private fast = 0; private puffAt = 0
   private ray = new THREE.Raycaster(); private flat = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
   private opt: (typeof TIERS)[Quality]
 
   constructor(private box: HTMLElement, quality: Quality) {
     this.opt = TIERS[quality]
-    this.gl = new THREE.WebGLRenderer({ antialias: !this.opt.post, powerPreference: 'high-performance' })
-    this.gl.toneMapping = THREE.NeutralToneMapping; this.gl.toneMappingExposure = 1.02
+    this.gl = new THREE.WebGLRenderer({ antialias: !this.opt.post, powerPreference: matchMedia('(pointer: coarse)').matches ? 'default' : 'high-performance' })
+    this.gl.toneMapping = THREE.ACESFilmicToneMapping; this.gl.toneMappingExposure = 1.22
     this.gl.shadowMap.enabled = this.opt.shadow > 0; this.gl.shadowMap.type = THREE.PCFShadowMap; this.gl.shadowMap.autoUpdate = false
     this.gl.info.autoReset = false
     this.hud = document.createElement('canvas'); this.hud.className = 'board-hud'; this.h2 = this.hud.getContext('2d')!
     box.append(this.gl.domElement, this.hud)
     this.gl.domElement.addEventListener('webglcontextlost', this.lost)
-    const sky = '#bdd3d8'
-    this.world.background = new THREE.Color(sky); this.world.fog = new THREE.Fog(sky, 130, 330)
-    this.world.add(new THREE.HemisphereLight('#d5e8f2', '#8b8660', this.opt.env ? 0.75 : 1.9), this.sun, this.sun.target)
+    const sky = '#4d5a60'
+    this.world.background = new THREE.Color(sky); this.world.fog = new THREE.Fog(sky, 85, 250)
+    this.ambient.intensity = this.opt.env ? 0.55 : 2.1
+    this.world.add(this.ambient, this.sun, this.sun.target, this.rim)
+    if (this.opt.post) this.world.add(this.flash)
     if (this.opt.env) this.world.environment = this.skyLight()
-    this.world.environmentIntensity = 0.75
+    this.world.environmentIntensity = 0.85
     if (this.opt.shadow) { this.sun.castShadow = true; this.sun.shadow.mapSize.setScalar(this.opt.shadow); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.035; this.sun.shadow.radius = 2.5 }
-    this.mat = kitMaterial(); this.ghostMat = kitMaterial({ transparent: true, opacity: 0.6, depthWrite: false, emissive: '#5a6a6a' })
+    this.mat = kitMaterial({}, this.opt.env); this.ghostMat = kitMaterial({ transparent: true, opacity: 0.6, depthWrite: false, emissive: '#5a7a80' }, false)
     const inst = (g: THREE.BufferGeometry, m: THREE.Material, n: number, cast = false) => { const x = new THREE.InstancedMesh(g, m, n); x.count = 0; x.frustumCulled = false; x.castShadow = cast; x.receiveShadow = cast; x.setColorAt(0, COL.set('#fff')); this.world.add(x); return x }
-    this.bases = inst(new THREE.CylinderGeometry(0.93, 1, 1, 28), new THREE.MeshStandardMaterial({ color: '#2b3230', roughness: 0.85 }), 400, true)
+    this.bases = inst(baseGeometry(), this.mat, 400, true)
     // La marca de bando va en el canto: anillo liso (Poniente) o partido (Levante), además del color.
-    this.rims = inst(new THREE.TorusGeometry(0.95, 0.07, 6, 32).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.45, emissive: '#fff', emissiveIntensity: 0.06 }), 400)
+    this.rims = inst(new THREE.TorusGeometry(0.95, 0.07, 6, 32).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.4 }), 400)
+    const extra = (x: THREE.InstancedMesh, order: number) => { x.count = 0; x.frustumCulled = false; x.renderOrder = order; x.setColorAt(0, COL.set('#fff')); this.world.add(x); return x }
+    this.contact = extra(contactMesh(400), 3); this.beams = extra(beamMesh(this.time), 4); this.waves = extra(waveMesh(this.time), 4); this.world.add(this.dice.mesh)
+    if (this.opt.smoke) { this.smoke = new Smoke(this.opt.smoke); this.world.add(this.smoke.mesh) }
     this.bits = inst(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ toneMapped: false }), this.opt.bits)
     this.lamps = inst(new THREE.SphereGeometry(0.3, 14, 10), new THREE.MeshStandardMaterial({ roughness: 0.3, emissive: '#fff', emissiveIntensity: 0.1 }), 12)
     if (this.opt.post) {
-      this.composer = new EffectComposer(this.gl, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }))
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.5, 1.05)
-      this.composer.addPass(new RenderPass(this.world, this.cam)); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass())
+      const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }); if (this.opt.ao) rt.depthTexture = new THREE.DepthTexture(1, 1)
+      this.composer = new EffectComposer(this.gl, rt); this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.3, 0.55, 1.0); this.grade = new ShaderPass(GRADE)
+      this.composer.addPass(new RenderPass(this.world, this.cam)); if (this.opt.ao) this.composer.addPass(new AoPass(this.cam, this.opt.ao))
+      this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass()); this.composer.addPass(this.grade)
     }
     this.raf = requestAnimationFrame(this.frame)
   }
   private lost = (e: Event) => { e.preventDefault(); this.box.dispatchEvent(new CustomEvent('gl-lost', { bubbles: true })) }
   /** Cielo de atardecer sencillo como luz ambiente. */
   private skyLight() {
-    const sc = new THREE.Scene(), g = new THREE.SphereGeometry(50, 32, 16), c: number[] = [], p = g.attributes.position, up = new THREE.Color('#7fb0d6'), mid = new THREE.Color('#fff0d6'), low = new THREE.Color('#6e6a4c')
+    const sc = new THREE.Scene(), g = new THREE.SphereGeometry(50, 32, 16), c: number[] = [], p = g.attributes.position, up = new THREE.Color('#4a6478'), mid = new THREE.Color('#cbb193'), low = new THREE.Color('#2a2a26')
     for (let i = 0; i < p.count; i++) { const y = p.getY(i) / 50; COL.copy(mid).lerp(y > 0 ? up : low, Math.min(1, Math.abs(y) * 2)); c.push(COL.r, COL.g, COL.b) }
     g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); sc.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })))
-    const sun = new THREE.Mesh(new THREE.SphereGeometry(6), new THREE.MeshBasicMaterial({ color: new THREE.Color(14, 11, 7) })); sun.position.set(-26, 26, 20); sc.add(sun)
+    const sun = new THREE.Mesh(new THREE.SphereGeometry(6), new THREE.MeshBasicMaterial({ color: new THREE.Color(18, 12, 7) })); sun.position.set(-26, 26, 20); sc.add(sun)
     const gen = new THREE.PMREMGenerator(this.gl), t = gen.fromScene(sc, 0.03).texture; gen.dispose(); g.dispose(); return t
+  }
+  /** Construye mundo, modelos y sombreadores por pasos, avisando del progreso de 0 a 1. */
+  async prepare(s: GameState, livery: [string, string], step: (p: number) => void) {
+    const rest = () => new Promise<void>(r => setTimeout(r)), jobs: (() => void)[] = [], seen = new Set<string>()
+    for (const u of s.units) for (const f of u.figures) { const w = f.weapons.join(), k = `${u.owner}${u.defId}${w}`; if (seen.has(k)) continue; seen.add(k); for (const l of [0, 1, 2] as Lod[]) if (l >= this.opt.lod) jobs.push(() => this.pool(this.model(s, u, f.weapons, l, livery).body)) }
+    step(0.05); await rest(); this.buildWorld(s); this.daylight(s); step(0.3)
+    for (let i = 0; i < jobs.length && !this.dead; i++) { jobs[i](); if (i % 3 === 2) { step(0.3 + (0.55 * i) / jobs.length); await rest() } }
+    if (this.dead) return
+    step(0.88); await rest(); await Promise.race([this.gl.compileAsync(this.world, this.cam).catch(() => {}), new Promise(r => setTimeout(r, 6000))]); step(1)
   }
   destroy() {
     this.dead = true; cancelAnimationFrame(this.raf); this.clearWorld()
     this.gl.domElement.removeEventListener('webglcontextlost', this.lost)
-    for (const m of [...this.pools.values(), this.bases, this.rims, this.bits, this.lamps]) m.dispose()
+    for (const m of [...this.pools.values(), this.bases, this.rims, this.bits, this.lamps, this.contact, this.beams, this.waves]) { m.dispose(); if (![...this.pools.values()].includes(m)) m.geometry.dispose() }
+    this.dice.dispose(); this.smoke?.dispose()
     this.mat.dispose(); this.ghostMat.dispose(); this.world.environment?.dispose(); this.composer?.dispose(); this.bloom?.dispose(); this.gl.dispose(); this.gl.forceContextLoss()
     this.gl.domElement.remove(); this.hud.remove()
   }
 
   /* ---------- Mundo ---------- */
   private clearWorld() {
-    for (const o of this.static_) { this.world.remove(o); if (o instanceof THREE.Mesh) { o.geometry.dispose(); if (o.material !== this.mat) (o.material as THREE.Material).dispose() } }
+    for (const o of this.static_) { this.world.remove(o); if (o instanceof THREE.Mesh || o instanceof THREE.Points) { o.geometry.dispose(); if (o.material !== this.mat) (o.material as THREE.Material).dispose() } }
     this.static_ = []; this.water = null; this.layer?.tex.dispose(); this.layer = null
   }
   private buildWorld(s: GameState) {
     this.clearWorld(); const m = s.map; this.map = m
     const add = (g: THREE.BufferGeometry, mat: THREE.Material, cast: boolean) => { const x = new THREE.Mesh(g, mat); x.castShadow = cast; x.receiveShadow = true; this.world.add(x); this.static_.push(x); return x }
     const ground = groundGeometry(m)
-    add(ground, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, ...(this.opt.env ? { bumpMap: grain(), bumpScale: 1.6 } : {}) }), false)
+    add(ground, groundMaterial(this.opt.env), false)
     add(slabGeometry(m), this.mat, false); add(sceneryGeometry(m, s.fuentes, this.opt.detail), this.mat, true)
     const cv = document.createElement('canvas'), k = this.opt.tex; cv.width = m.w * k; cv.height = m.h * k
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.min(8, this.gl.capabilities.getMaxAnisotropy())
@@ -111,15 +139,16 @@ export class Board3D implements BoardRenderer {
     const w = waterGeometry(m)
     if (w) { this.water = add(w, this.waterMat(0.8), false); this.water.position.y = WATER_Y[tide(s)]; this.water.renderOrder = 1 }
     const sea = add(new THREE.RingGeometry(1, 330, 48).rotateX(-Math.PI / 2), this.waterMat(1), false); sea.position.y = -2.05
-    const R = Math.hypot(m.w, m.h) / 2 + 2; this.sun.position.set(-R * 0.62, R * 0.95, R * 0.55); const c = this.sun.shadow.camera; c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = R * 3; c.updateProjectionMatrix()
+    if (this.opt.dust) { this.dust = ambientDust(this.opt.dust, m.w, m.h, this.time); this.world.add(this.dust); this.static_.push(this.dust) }
+    const R = Math.hypot(m.w, m.h) / 2 + 2; const c = this.sun.shadow.camera; c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = R * 3; c.updateProjectionMatrix()
   }
   private waterMat(opacity: number) {
-    const m = new THREE.MeshStandardMaterial({ color: opacity < 1 ? '#3f8fa6' : '#5b9db0', roughness: 0.16, metalness: 0.05, transparent: opacity < 1, opacity })
+    const m = new THREE.MeshStandardMaterial({ color: opacity < 1 ? '#1d4650' : '#1c3a44', roughness: opacity < 1 ? 0.14 : 0.46, metalness: 0.05, transparent: opacity < 1, opacity })
     m.onBeforeCompile = sh => {
       sh.uniforms.uT = this.time
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.0)).xyz;')
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform float uT;')
-        .replace('#include <normal_fragment_maps>', 'vec2 q = vW.xz; vec2 n2 = vec2(cos(q.x*1.7 + uT*1.1 + sin(q.y*1.3))*.5 + cos(q.x*3.9 - q.y*2.3 + uT*1.7)*.35, cos(q.y*1.9 - uT*.9 + sin(q.x*1.1))*.5 + cos(q.y*4.3 + q.x*1.9 + uT*1.5)*.35) * .16; normal = normalize(normal + (viewMatrix * vec4(n2.x, 0., n2.y, 0.)).xyz);')
+        .replace('#include <normal_fragment_maps>', 'vec2 q = mat2(.83, .56, -.56, .83) * vW.xz + sin(vW.zx * .23 + uT * .2) * 1.7; vec2 n2 = vec2(cos(q.x*1.7 + uT*1.1 + sin(q.y*1.3))*.5 + cos(q.x*3.9 - q.y*2.3 + uT*1.7)*.35, cos(q.y*1.9 - uT*.9 + sin(q.x*1.1))*.5 + cos(q.y*4.3 + q.x*1.9 + uT*1.5)*.35) * .16; normal = normalize(normal + (viewMatrix * vec4(n2.x, 0., n2.y, 0.)).xyz);')
     }
     return m
   }
@@ -142,6 +171,8 @@ export class Board3D implements BoardRenderer {
     this.cam.position.set(this.target.x + this.d * s * Math.sin(this.az), this.target.y + this.d * Math.cos(this.pol), this.target.z + this.d * s * Math.cos(this.az))
     // Cerca del cenit el vector «arriba» habitual degenera.
     this.cam.up.set(-Math.sin(this.az) * Math.cos(this.pol), Math.sin(this.pol), -Math.cos(this.az) * Math.cos(this.pol)); this.cam.lookAt(this.target); this.cam.updateMatrixWorld()
+    // La niebla empieza siempre detrás del tablero, esté la cámara donde esté.
+    const fog = this.world.fog as THREE.Fog; fog.near = this.d + 32; fog.far = this.d + 210
   }
   private get free() { const i = this.inset; return { x: i.left, y: i.top, w: Math.max(60, this.w - i.left - i.right), h: Math.max(60, this.h - i.top - i.bottom) } }
   fit() {
@@ -154,6 +185,26 @@ export class Board3D implements BoardRenderer {
     this.d = hi
     for (let i = 0; i < 6; i++) { const b = box(), c = this.toBoard((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), g = this.toBoard(f.x + f.w / 2, f.y + f.h / 2); this.target.x += c.x - g.x; this.target.z += c.y - g.y }
     this.place(); this.invalidate()
+  }
+  focus(p: Vec, force = false) {
+    const m = this.map, f = this.free
+    if (!m) return
+    const q = this.toScreen(p)
+    if (!force && q.x > f.x + 50 && q.x < f.x + f.w - 50 && q.y > f.y + 50 && q.y < f.y + f.h - 50) return
+    const c = this.toBoard(f.x + f.w / 2, f.y + f.h / 2)
+    this.glide = { x: THREE.MathUtils.clamp(this.target.x + p.x - c.x, -m.w / 2, m.w / 2), z: THREE.MathUtils.clamp(this.target.z + p.y - c.y, -m.h / 2, m.h / 2) }
+    this.touched = true
+    if (!this.scene?.motion) { this.target.x = this.glide.x; this.target.z = this.glide.z; this.glide = null; this.place() }
+    this.invalidate()
+  }
+  /** La partida va del alba (ronda 1) al ocaso (última). Solo cambia el ambiente. */
+  private daylight(s: GameState) {
+    const m = s.map, t = s.maxRounds > 1 ? Math.max(0, Math.min(1, (s.round - 1) / (s.maxRounds - 1))) : 0.5, a = -2.35 + t * 1.75, el = 0.62 + Math.sin(t * Math.PI) * 0.45, R = Math.hypot(m.w, m.h) / 2 + 2, noon = Math.sin(t * Math.PI)
+    this.sun.position.set(Math.sin(a) * Math.cos(el) * R * 1.35, Math.sin(el) * R * 1.35, -Math.cos(a) * Math.cos(el) * R * 1.35)
+    this.sun.color.set('#ffb67a').lerp(COL.set('#ffe9cc'), noon).lerp(COL.set('#ff7d45'), Math.max(0, t - 0.6) * 1.5); this.sun.intensity = 2.7 + noon * 0.7; this.rim.position.set(-this.sun.position.x, R * 0.55, -this.sun.position.z)
+    const sky = new THREE.Color('#5d5752').lerp(COL.set('#56656b'), noon).lerp(COL.set('#5c3d35'), Math.max(0, t - 0.7) * 1.8)
+    ;(this.world.background as THREE.Color).copy(sky); this.world.fog!.color.copy(sky)
+    this.gl.shadowMap.needsUpdate = true
   }
   toggleTop() { this.top = !this.top; this.fit() }
   toScreen(p: Vec, y = 0): Vec { T.set(p.x - (this.map?.w ?? 0) / 2, y, p.y - (this.map?.h ?? 0) / 2).project(this.cam); return { x: (T.x * 0.5 + 0.5) * this.w, y: (0.5 - T.y * 0.5) * this.h } }
@@ -170,16 +221,18 @@ export class Board3D implements BoardRenderer {
     for (const u of s.units) { if (!onTable(u)) continue; const d = defOf(s, u), hgt = this.height(s, u); for (const f of u.figures) { const y = groundY(s.map, f.pos); a.set(f.pos.x - s.map.w / 2, y, f.pos.y - s.map.h / 2); b.copy(a).setY(y + hgt); if (r.distanceSqToSegment(a, b, on, seg) <= (d.radius * 0.85 + slop) ** 2) { const z = on.distanceTo(r.origin); if (z < bd) { bd = z; best = u.id } } } }
     return best
   }
-  private height(s: GameState, u: Unit) { return modelFor(factionOf(s, u.owner), defOf(s, u), u.owner, false, this.opt.detail).boundingBox!.max.y * 0.85 }
+  private height(s: GameState, u: Unit) { return modelFor(factionOf(s, u.owner), defOf(s, u), u.owner, false, 2).height * 0.85 }
   pan(dx: number, dy: number) { const c = this.toBoard(this.w / 2, this.h / 2), n = this.toBoard(this.w / 2 - dx, this.h / 2 - dy); this.target.x += n.x - c.x; this.target.z += n.y - c.y; this.moved() }
   zoom(f: number, px: number, py: number) { const a = this.toBoard(px, py); this.d = Math.max(14, Math.min(260, this.d / f)); this.place(); const b = this.toBoard(px, py); this.target.x += a.x - b.x; this.target.z += a.y - b.y; this.moved() }
   rotate(dx: number, dy: number) { this.top = false; this.az -= dx; this.pol = Math.max(0.05, Math.min(1.3, this.pol - dy)); this.moved() }
-  private moved() { const m = this.map; if (m) { this.target.x = THREE.MathUtils.clamp(this.target.x, -m.w / 2, m.w / 2); this.target.z = THREE.MathUtils.clamp(this.target.z, -m.h / 2, m.h / 2) } this.touched = true; this.place(); this.invalidate() }
+  private moved() { this.glide = null; const m = this.map; if (m) { this.target.x = THREE.MathUtils.clamp(this.target.x, -m.w / 2, m.w / 2); this.target.z = THREE.MathUtils.clamp(this.target.z, -m.h / 2, m.h / 2) } this.touched = true; this.place(); this.invalidate() }
 
   /* ---------- Escena ---------- */
   setScene(s: BoardScene) {
     const fresh = this.map !== s.state.map; this.scene = s
-    if (fresh) { this.buildWorld(s.state); this.yaw.clear(); this.fit() }
+    if (fresh) this.buildWorld(s.state)
+    if (!this.shown) { this.shown = true; this.yaw.clear(); this.fit() }
+    this.daylight(s.state)
     if (this.layer) { paintOverlay(this.layer.g, this.opt.tex, s); this.layer.tex.needsUpdate = true }
     this.gl.shadowMap.needsUpdate = true; this.invalidate()
   }
@@ -193,10 +246,19 @@ export class Board3D implements BoardRenderer {
         face(e.unit, mv.path[mv.path.length - 2], mv.path[mv.path.length - 1]); if (motion) { this.moves.set(e.unit, mv); at += mv.ms * 0.8 }
       } else if (e.t === 'volley') {
         const a0 = unit(before, e.unit), a1 = unit(after, e.unit), b0 = unit(before, e.target), b1 = unit(after, e.target), A = a1.figures.length ? a1 : a0, pa = center(A), pb = center(b1.figures.length ? b1 : b0)
-        face(e.unit, pa, pb); if (e.kind === 'choque') face(e.target, pb, pa)
+        // Con torreta gira solo el arma; el casco conserva su orientación.
+        const turreted = e.kind !== 'choque' && this.model(before, a0, a0.figures[0].weapons, 2).aims.length > 0
+        this.aimTo.set(e.unit, -Math.atan2(pb.y - pa.y, pb.x - pa.x)); if (!turreted) face(e.unit, pa, pb)
+        if (e.kind === 'choque') face(e.target, pb, pa)
         if (!motion) continue
         this.kick.set(e.unit, at)
         const m = after.map, V = (p: Vec, y: number) => new THREE.Vector3(p.x - m.w / 2, y + groundY(m, p), p.y - m.h / 2), hits = e.groups.reduce((n, g) => n + (g.auto ? g.pens.length : g.hits.length), 0), ya = this.height(after, a0) * 0.62, yb = this.height(after, b0) * 0.5
+        const heavy = defOf(before, a0).tag === 'coloso', P = V(pa, ya), W = V(pb, 0.12)
+        const vals = e.groups.flatMap(g => (g.auto ? g.pens : g.hits)), right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.cam.quaternion), sz = this.d * 0.0145
+        this.dice.roll(vals, P.clone().add(W).multiplyScalar(0.5).add(new THREE.Vector3(0, this.d * 0.05, 0)), right, sz, at, this.opt.dice)
+        this.rings.push({ p: W, t0: at + 420, r: heavy || e.destroyed ? 4.6 : 2, c: e.kind === 'choque' ? '#ffe2a8' : '#ff9a4c' }); this.flash.position.copy(P); this.flashAt = at
+        for (let i = 0; i < (heavy ? 9 : 3); i++) this.smoke?.add(P, { t0: at + i * 25, size: heavy ? 1.3 : 0.6, c: '#77736a', a: 0.45 })
+        for (let i = 0; i < (e.destroyed ? 16 : 5); i++) this.smoke?.add(W, { t0: at + 420 + i * 30, size: e.destroyed ? 1.8 : 0.8, ms: e.destroyed ? 2300 : 1200, c: i % 3 ? '#55504a' : '#a8794a', a: 0.6, v: new THREE.Vector3((Math.random() - 0.5) * 2.4, 0.6 + Math.random() * 1.6, (Math.random() - 0.5) * 2.4) })
         const shots = Math.min(this.opt.bits / 20, Math.max(3, hits)), col = new THREE.Color(e.kind === 'choque' ? '#fff3c4' : '#ffb84a')
         for (let i = 0; i < shots; i++) {
           const f = A.figures[i % A.figures.length], g = b0.figures[i % b0.figures.length], p = V(f.pos, ya), q = V(g.pos, yb), t0 = at + i * (e.kind === 'choque' ? 25 : 38)
@@ -206,7 +268,7 @@ export class Board3D implements BoardRenderer {
         }
         const land = at + 420; const alive = new Set(b1.figures.map(f => f.id)), d = defOf(before, b0)
         // Quien cae sigue en pie hasta que llega el impacto.
-        if (e.kills) for (const f of b0.figures) if (!alive.has(f.id) && !this.dying.some(x => x.pos === f.pos)) this.dying.push({ geo: this.geo(before, b0, f.weapons), pos: f.pos, y: groundY(m, f.pos), yaw: this.yawOf(b0), t0: land + Math.random() * 200, r: d.radius, side: b0.owner })
+        if (e.kills) for (const f of b0.figures) if (!alive.has(f.id) && !this.dying.some(x => x.pos === f.pos)) this.dying.push({ model: this.model(before, b0, f.weapons, 1), pos: f.pos, y: groundY(m, f.pos), yaw: this.yawOf(b0), t0: land + Math.random() * 200, r: d.radius, side: b0.owner })
         this.pops.push({ at: pb, y: this.height(after, b0) + 0.8, text: e.destroyed ? 'Destruida' : e.kills ? `−${e.damage} (${e.kills} ${e.kills === 1 ? 'baja' : 'bajas'})` : e.damage ? `−${e.damage}` : 'Sin daño', t0: land }); at += 750
       }
     }
@@ -214,7 +276,12 @@ export class Board3D implements BoardRenderer {
   }
   private spawn(b: Bit) { if (this.live.length < this.opt.bits) this.live.push(b) }
   private yawOf(u: Unit) { return this.yaw.get(u.id) ?? (u.owner === 0 ? 0 : Math.PI) }
-  private geo(s: GameState, u: Unit, weapons: string[]) { const d = defOf(s, u); return modelFor(factionOf(s, u.owner), d, u.owner, weapons.join() !== d.weapons.join(), this.opt.detail) }
+  private model(s: GameState, u: Unit, weapons: string[], lod: Lod, livery = this.scene?.livery) {
+    const d = defOf(s, u), l = Math.max(lod, this.opt.lod) as Lod
+    return modelFor(factionOf(s, u.owner), d, u.owner, weapons.join() !== d.weapons.join(), l, livery?.[u.owner])
+  }
+  /** Nivel de detalle según los píxeles que ocupa una pulgada a esa distancia. */
+  private lodAt(x: number, z: number): Lod { const px = this.h / (2 * Math.tan((this.cam.fov * Math.PI) / 360) * this.cam.position.distanceTo(T.set(x, 1, z))); return px > this.opt.lodPx[0] ? 0 : px > this.opt.lodPx[1] ? 1 : 2 }
   private pool(g: THREE.BufferGeometry): THREE.InstancedMesh {
     let p = this.pools.get(g)
     if (!p) { p = new THREE.InstancedMesh(g, this.mat, 72); p.castShadow = p.receiveShadow = true; p.frustumCulled = false; p.count = 0; this.world.add(p); this.pools.set(g, p) }
@@ -228,36 +295,57 @@ export class Board3D implements BoardRenderer {
   private frame = (now: number) => {
     if (this.dead) return
     this.raf = requestAnimationFrame(this.frame)
-    const sc = this.scene, busy = this.moves.size > 0 || this.live.length > 0 || this.dying.length > 0 || this.pops.length > 0
+    const sc = this.scene, busy = this.dice.active || this.rings.length > 0 || !!this.smoke?.active || this.moves.size > 0 || this.live.length > 0 || this.dying.length > 0 || this.pops.length > 0
     if (!sc) return
     const ambient = sc.motion && this.opt.env
     if (!this.dirty && !busy && (!ambient || now - this.last < 32)) return
-    this.adapt(now - this.last, busy); this.last = now; this.dirty = false; this.time.value = now / 1000
+    if (this.glide) {
+      const g = this.glide, k = 1 - Math.exp(-Math.min(60, now - this.last) / 130)
+      this.target.x += (g.x - this.target.x) * k; this.target.z += (g.z - this.target.z) * k
+      if (Math.hypot(g.x - this.target.x, g.z - this.target.z) < 0.05) this.glide = null
+      this.place()
+    }
+    this.adapt(now - this.last, busy); this.last = now; this.dirty = !!this.glide; this.time.value = now / 1000
     const s = sc.state, m = s.map, ox = m.w / 2, oz = m.h / 2
     if (this.water) { const y = WATER_Y[tide(s)], c = this.water.position.y; this.water.position.y = sc.motion && Math.abs(y - c) > 0.002 ? c + (y - c) * 0.05 : y; if (Math.abs(y - c) > 0.002) this.dirty = true }
     for (const p of this.pools.values()) p.count = 0
-    this.bases.count = this.rims.count = this.bits.count = this.lamps.count = 0
+    this.contact.count = this.beams.count = this.waves.count = this.bases.count = this.rims.count = this.bits.count = this.lamps.count = 0
     const labels: { u: Unit; at: Vec; y: number }[] = []
     for (const u of s.units) {
       if (!onTable(u)) continue
       const d = defOf(s, u), mv = this.moves.get(u.id), t = mv ? progress(mv, now) : 1, going = mv && t > 0 && t < 1, acted = s.phase === 'maniobra' ? u.moved : s.phase === 'fuego' ? u.fired : s.phase === 'choque' ? u.fought : false
       const tone = acted && u.id !== sc.selectedId ? '#8b9296' : '#ffffff', k = this.kick.get(u.id), rec = k && now > k && now < k + 260 ? Math.sin(((now - k) / 260) * Math.PI) : 0, yaw = this.yawOf(u), fly = !!ability(s, u, 'volador'); let mx = 0, my = 0
+      const c0 = u.figures[0].pos, lod = this.lodAt(c0.x - ox, c0.y - oz), hurt = u.figures.reduce((n, f) => n + f.hp, 0) / (u.startCount * d.hp)
+      // La torreta sigue al objetivo elegido y, si no lo hay, al último disparo.
+      const foe = u.id === sc.selectedId && sc.targetId ? s.units.find(x => x.id === sc.targetId) : null; if (foe && onTable(foe)) { const e = center(foe); this.aimTo.set(u.id, -Math.atan2(e.y - c0.y, e.x - c0.x)) }
+      const want = this.aimTo.get(u.id) ?? yaw, cur = this.aimNow.get(u.id) ?? yaw, turnBy = Math.atan2(Math.sin(want - cur), Math.cos(want - cur)), aim = sc.motion ? cur + turnBy * 0.14 : want; this.aimNow.set(u.id, aim)
       u.figures.forEach((f, i) => {
         const p = figurePos(mv, u, i, now), y = groundY(m, p), ph = i * 1.7 + (f.id % 3), x = p.x - ox, z = p.y - oz; mx += p.x; my += p.y
         const hop = going ? Math.abs(Math.sin(now / 95 + ph)) * (d.tag === 'coloso' ? 0.12 : 0.16) : fly && sc.motion ? Math.sin(now / 700 + ph) * 0.1 : 0, turn = yaw + (u.figures.length > 1 ? Math.sin(ph * 2.3) * 0.14 : 0)
-        this.put(this.pool(this.geo(s, u, f.weapons)), x - Math.cos(yaw) * rec * 0.14, y + 0.1 + hop, z + Math.sin(yaw) * rec * 0.14, turn, 1, tone, (going ? Math.sin(now / 95 + ph) * 0.05 : 0) + rec * 0.07)
-        this.put(this.bases, x, y + 0.05, z, 0, new THREE.Vector3(d.radius, 0.1, d.radius), '#ffffff'); this.put(this.rims, x, y + 0.085, z, 0, new THREE.Vector3(d.radius, 0.8, d.radius), acted ? COL.set(SIDE[u.owner]).multiplyScalar(0.6).getHex() : SIDE[u.owner])
+        const mo = this.model(s, u, f.weapons, lod), gx = x - Math.cos(yaw) * rec * 0.14, gz = z + Math.sin(yaw) * rec * 0.14
+        this.put(this.pool(mo.body), gx, y + 0.1 + hop, gz, turn, 1, tone, (going ? Math.sin(now / 95 + ph) * 0.05 : 0) + (mo.aims.length ? 0 : rec * 0.07))
+        for (const a of mo.aims) { const [px, py, pz] = a.pivot; this.put(this.pool(a.geo), gx + px * Math.cos(turn) + pz * Math.sin(turn), y + 0.1 + hop + py, gz - px * Math.sin(turn) + pz * Math.cos(turn), aim, 1, tone, rec * 0.06); if (Math.abs(turnBy) > 0.01) this.dirty = true }
+        this.put(this.contact, x, y + 0.045, z, 0, d.radius * 1.45, '#ffffff')
+        if (this.smoke && going && Math.random() < 0.05) this.smoke.add(T.set(x, y + 0.1, z), { t0: now, size: d.tag === 'coloso' ? 1.3 : 0.6, c: '#6d675a', a: 0.35, ms: 900 })
+        if (this.smoke && d.tag === 'coloso' && hurt < 0.5 && sc.motion && now > this.puffAt) { this.puffAt = now + 170; this.smoke.add(T.set(x, y + this.height(s, u) * 0.7, z), { t0: now, size: 1, grow: 2.6, ms: 2400, c: '#1f1f1f', a: 0.6, v: new THREE.Vector3(0.7, 1.7, 0.2) }) }
+        this.put(this.bases, x, y, z, turn, new THREE.Vector3(d.radius, 0.1, d.radius), '#ffffff'); this.put(this.rims, x, y + 0.085, z, 0, new THREE.Vector3(d.radius, 0.8, d.radius), acted ? COL.set(SIDE[u.owner]).multiplyScalar(0.6).getHex() : SIDE[u.owner])
       })
       labels.push({ u, at: { x: mx / u.figures.length, y: my / u.figures.length }, y: this.height(s, u) })
     }
     this.dying = this.dying.filter(x => now < x.t0 + 1100)
-    for (const x of this.dying) { const t = Math.max(0, (now - x.t0) / 1100), f = Math.min(1, t * 2.4); this.put(this.pool(x.geo), x.pos.x - ox, x.y + 0.1 - Math.max(0, t - 0.55) * 2.4, x.pos.y - oz, x.yaw, 1, t > 0 ? '#9a8f88' : '#ffffff', f * f * 1.45); if (t < 0.55) this.put(this.rims, x.pos.x - ox, x.y + 0.085, x.pos.y - oz, 0, new THREE.Vector3(x.r, 0.8, x.r), SIDE[x.side]) }
+    for (const x of this.dying) { const t = Math.max(0, (now - x.t0) / 1100), f = Math.min(1, t * 2.4); this.put(this.pool(x.model.body), x.pos.x - ox, x.y + 0.1 - Math.max(0, t - 0.55) * 2.4, x.pos.y - oz, x.yaw, 1, t > 0 ? '#9a8f88' : '#ffffff', f * f * 1.45); if (t < 0.55) this.put(this.rims, x.pos.x - ox, x.y + 0.085, x.pos.y - oz, 0, new THREE.Vector3(x.r, 0.8, x.r), SIDE[x.side]) }
     const gh = sc.ghost, me = s.units.find(u => u.id === sc.selectedId)
     this.ghosts(gh && me ? (gh.ok ? gh.spots : [gh.to]) : [], me, gh?.ok ?? false, s)
+    this.rings = this.rings.filter(r => now < r.t0 + 520)
+    for (const r of this.rings) { if (now < r.t0) continue; const k = (now - r.t0) / 520; this.put(this.waves, r.p.x, r.p.y, r.p.z, 0, 0.3 + r.r * (1 - (1 - k) ** 2), COL.set(r.c).multiplyScalar(1 - k)) }
+    this.flash.intensity = now >= this.flashAt && now < this.flashAt + 160 ? 260 * (1 - (now - this.flashAt) / 160) : 0
+    const px = (this.gl.domElement.height || 1) / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.smoke?.update(now, px); this.dice.update(now, this.cam, this.d * 0.0145)
+    if (this.dust) (this.dust.material as THREE.ShaderMaterial).uniforms.uS.value = px
+    if (this.grade) this.grade.uniforms.uT.value = sc.motion ? (now / 1000) % 10 : 0
     this.live = this.live.filter(b => now < b.t0 + b.ms)
     for (const b of this.live) { if (now < b.t0) continue; const t = (now - b.t0) / 1000, k = 1 - (now - b.t0) / b.ms, x = b.p.x + b.v.x * t, y = Math.max(0.03, b.p.y + b.v.y * t - b.g * t * t * 0.5), z = b.p.z + b.v.z * t, sz = b.size * (b.stretch > 1 ? 1 : 0.3 + 0.7 * k); this.put(this.bits, x, y, z, -Math.atan2(b.v.z, b.v.x), new THREE.Vector3(sz * b.stretch, sz, sz), b.color) }
-    for (const f of s.fuentes) { const c = controller(s, f); this.put(this.lamps, f.pos.x - ox, groundY(m, f.pos) + 2.95, f.pos.y - oz, 0, 1, c === null ? '#fff6d8' : SIDE[c]) }
-    for (const p of [...this.pools.values(), this.bases, this.rims, this.bits, this.lamps]) { p.instanceMatrix.needsUpdate = true; if (p.instanceColor) p.instanceColor.needsUpdate = true }
+    for (const f of s.fuentes) { const c = controller(s, f); this.put(this.lamps, f.pos.x - ox, groundY(m, f.pos) + 2.95, f.pos.y - oz, 0, 1, c === null ? '#ffcf8a' : SIDE[c]); this.put(this.beams, f.pos.x - ox, groundY(m, f.pos) + 0.2, f.pos.y - oz, 0, new THREE.Vector3(0.74, c === null ? 2.2 : 6.5, 0.74), COL.set(c === null ? '#ffb861' : SIDE[c]).multiplyScalar(c === null ? 0.7 : 2.2)) }
+    for (const p of [...this.pools.values(), this.bases, this.rims, this.bits, this.lamps, this.contact, this.beams, this.waves]) { p.visible = p.count > 0; p.instanceMatrix.needsUpdate = true; if (p.instanceColor) p.instanceColor.needsUpdate = true }
     for (const [k, a] of this.moves) if (now > a.t0 + a.ms) { this.moves.delete(k); this.dirty = true }
     this.pops = this.pops.filter(p => now < p.t0 + 1700)
     if (busy) this.gl.shadowMap.needsUpdate = true
@@ -268,12 +356,14 @@ export class Board3D implements BoardRenderer {
   /** Baja la resolución interna si el equipo no llega; así la partida sigue fluida. */
   private adapt(ms: number, busy: boolean) {
     if (!busy || ms > 400) return
-    this.slow = ms > 38 ? this.slow + 1 : Math.max(0, this.slow - 0.5)
-    if (this.slow > 24 && this.res > 0.6) { this.res = Math.max(0.6, this.res - 0.2); this.slow = 0; this.applySize() }
+    this.slow = ms > 30 ? this.slow + 1 : Math.max(0, this.slow - 0.5); this.fast = ms < 18 ? this.fast + 1 : 0
+    if (this.slow > 20 && this.res > 0.55) { this.res = Math.max(0.55, this.res - 0.15); this.slow = this.fast = 0; this.applySize() }
+    // Recupera nitidez con calma para no oscilar.
+    else if (this.fast > 420 && this.res < 1) { this.res = Math.min(1, this.res + 0.15); this.fast = 0; this.applySize() }
   }
   private ghostMesh: THREE.InstancedMesh | null = null
   private ghosts(spots: Vec[], u: Unit | undefined, ok: boolean, s: GameState) {
-    const g = u && spots.length ? this.geo(s, u, defOf(s, u).weapons) : null
+    const g = u && spots.length ? this.model(s, u, defOf(s, u).weapons, 1).body : null
     if (this.ghostMesh && this.ghostMesh.geometry !== g) { this.world.remove(this.ghostMesh); this.ghostMesh.dispose(); this.ghostMesh = null }
     if (!g || !u) return
     if (!this.ghostMesh) { this.ghostMesh = new THREE.InstancedMesh(g, this.ghostMat, 32); this.ghostMesh.frustumCulled = false; this.ghostMesh.renderOrder = 3; this.world.add(this.ghostMesh) }
@@ -305,12 +395,15 @@ export class Board3D implements BoardRenderer {
     for (const p of this.pops) { const t = (now - p.t0) / 1700; if (t < 0) continue; const q = this.toScreen(p.at, p.y); g.globalAlpha = t < 0.7 ? 1 : (1 - t) / 0.3; this.chip({ x: q.x, y: q.y - 12 - (1 - (1 - t) ** 3) * 26 }, p.text, B, W, 15); g.globalAlpha = 1 }
   }
   /** Datos para pruebas y diagnóstico. */
-  stats() { const i = this.gl.info.render; return { calls: i.calls, triangles: i.triangles, res: this.res, dpr: this.gl.getPixelRatio() } }
-}
-let grainTex: THREE.Texture | null = null
-function grain() {
-  if (grainTex) return grainTex
-  const n = 256, cv = document.createElement('canvas'); cv.width = cv.height = n; const g = cv.getContext('2d')!, d = g.createImageData(n, n)
-  for (let i = 0; i < n * n; i++) { const y = (i / n) | 0, v = 128 + Math.sin((y / n) * Math.PI * 24 + Math.sin(((i % n) / n) * Math.PI * 4) * 1.5) * 26 + (Math.random() - 0.5) * 70; d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = v; d.data[i * 4 + 3] = 255 }
-  g.putImageData(d, 0, 0); grainTex = new THREE.CanvasTexture(cv); grainTex.wrapS = grainTex.wrapT = THREE.RepeatWrapping; grainTex.repeat.set(8, 5.6); return grainTex
+  stats() {
+    const i = this.gl.info, tex = [this.opt.shadow ** 2 * 4, (this.layer?.cv.width ?? 0) * (this.layer?.cv.height ?? 0) * 5.33, 640 * 256 * 5.33, this.gl.domElement.width * this.gl.domElement.height * (this.composer ? 8 * 5 * 2 : 4 * 2)]
+    return { calls: i.render.calls, triangles: i.render.triangles, geometries: i.memory.geometries, textures: i.memory.textures, vramMB: Math.round(tex.reduce((a, b) => a + b, 0) / 1e6), res: this.res, dpr: this.gl.getPixelRatio() }
+  }
+  /** Coste real de dibujar: fuerza fotogramas y espera a la GPU en cada uno. Devuelve milisegundos. */
+  benchmark(n = 40) {
+    const g = this.gl.getContext(), px = new Uint8Array(4), ms: number[] = [], raf = this.raf
+    for (let i = 0; i < n; i++) { const t = performance.now(); this.dirty = true; this.gl.shadowMap.needsUpdate = true; this.frame(t); cancelAnimationFrame(this.raf); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); ms.push(performance.now() - t) }
+    cancelAnimationFrame(raf); this.raf = requestAnimationFrame(this.frame); ms.sort((a, b) => a - b)
+    return { median: +ms[n >> 1].toFixed(1), p95: +ms[Math.floor(n * 0.95)].toFixed(1) }
+  }
 }

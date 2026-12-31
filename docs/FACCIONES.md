@@ -1,6 +1,24 @@
-# Facciones propias
+# Paquetes de datos privados
 
-En **Opciones → Facciones propias** descarga la plantilla, edítala y vuelve a cargarla. El juego valida el archivo e indica qué falla.
+En **Opciones → Paquetes de datos privados** descarga la plantilla, edítala y cárgala. El juego valida el archivo e indica qué falla.
+
+- El paquete se guarda en el `localStorage` de ese navegador. No se envía a ningún servidor.
+- Para llevarlo a otro dispositivo, copia el JSON y vuelve a cargarlo allí.
+- Guarda tus archivos en `datos-locales/` o con la extensión `.paquete.json`: git los ignora.
+
+```json
+{
+  "formato": "bajamar-paquete", "version": 1, "id": "mi-paquete", "name": "Mi paquete",
+  "factions": [], "scenarios": [],
+  "notes": [{ "title": "Título", "body": "Texto", "source": "Procedencia del dato" }]
+}
+```
+
+- `scenarios`: `tide` lleva un valor de 0 a 2 por ronda y fija cuántas rondas se juegan. `x` e `y` de cada fuente van de 0 a 1.
+- `notes`: aparecen en Reglas y facciones, con su procedencia. Son de consulta y no cambian las reglas.
+- También se acepta un archivo con una sola facción.
+
+## Facciones
 
 - `id`: único, distinto de `dique`, `sal`, `coro` y `flota`.
 - `glyph`: `muro`, `vela`, `coral`, `ancla` o `rosa`.

@@ -6,7 +6,7 @@ import { dist, pointInPoly } from '../engine/geometry'
 import { moveField, type MoveField } from '../engine/movement'
 import { ability, defOf, enemiesOf, engagedWith, getUnit, onTable, runOf, unitGap } from '../engine/query'
 import type { Action, Formation, GameEvent, GameState, Unit, Vec } from '../engine/types'
-import { play } from './audio'
+import { play, setMood, type Sound } from './audio'
 import { store } from './storage'
 
 export interface Ghost { to: Vec; spots: Vec[]; ok: boolean; reason?: string; plan?: MovePlan; pinned: boolean; warnings: string[]; targets: string[] }
@@ -15,6 +15,13 @@ export type VolleyEvent = Extract<GameEvent, { t: 'volley' }>
 export type ChargeEvent = Extract<GameEvent, { t: 'chargeRoll' }>
 export interface FxListener { (ev: GameEvent[], before: GameState, after: GameState): void }
 const PACE = { lenta: 1.7, normal: 1, rapida: 0.35 }
+
+/** El timbre del disparo depende del arma: chorro, cañón o ráfaga. */
+function shotSound(e: VolleyEvent, heavy: boolean): Sound {
+  if (e.kind === 'choque') return 'clash'
+  if (e.groups.some(g => g.auto)) return 'spray'
+  return heavy || e.groups.every(g => g.penNeed <= 3 && g.count <= 3) ? 'cannon' : 'shot'
+}
 
 export class Session {
   selectedId: string | null = null
@@ -240,7 +247,7 @@ export class Session {
     this.state = r.state; this.askEnd = false
     const rolls = r.events.filter((e): e is VolleyEvent | ChargeEvent => e.t === 'volley' || e.t === 'chargeRoll')
     if (rolls.length) this.tray = rolls
-    this.sounds(r.events)
+    this.sounds(r.events, before)
     this.fx.forEach(f => f(r.events, before, r.state))
     if (rolls.length || !this.myTurn) this.selectedId = null // deja sitio para leer la tirada
     this.autoSelect()
@@ -254,16 +261,21 @@ export class Session {
     for (const e of ev) ms += e.t === 'volley' ? 1100 : e.t === 'chargeRoll' ? 600 : e.t === 'move' ? 380 : e.t === 'round' ? 800 : 0
     return ms * PACE[store.settings.speed]
   }
-  private sounds(ev: GameEvent[]) {
+  private sounds(ev: GameEvent[], before: GameState) {
+    const heavy = (id: string) => { const u = getUnit(before, id); return !!u && defOf(before, u).tag === 'coloso' }
+    setMood(this.state.phase === 'fuego' || this.state.phase === 'choque' ? 'tension' : 'calma')
     let at = 0
     const later = (f: () => void, ms: number) => setTimeout(() => { if (!this.dead) f() }, ms)
     for (const e of ev) {
-      if (e.t === 'move' || e.t === 'arrive') play('move')
+      if (e.t === 'move' || e.t === 'arrive') play(heavy(e.unit) ? 'heavy' : 'move')
       if (e.t === 'order') play('order')
       if (e.t === 'round') later(() => play('round'), at)
+      if (e.t === 'phase' && !ev.some(x => x.t === 'round')) later(() => play('phase'), at)
+      if (e.t === 'end') later(() => play('win'), at + 500)
       if (e.t === 'chargeRoll') { play('dice'); at += 350 }
       if (e.t === 'volley') {
-        later(() => play('dice'), at); later(() => play(e.kind === 'choque' ? 'clash' : 'shot'), at + 260)
+        later(() => play('dice'), at); later(() => play(shotSound(e, heavy(e.unit))), at + 260)
+        if (e.damage) later(() => play('impact'), at + 400)
         if (e.kills) later(() => play('kill'), at + 480)
         at += 600
       }

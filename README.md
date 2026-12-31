@@ -4,7 +4,7 @@ Wargame táctico por turnos para navegador, en PC y móvil. El océano se retir�
 
 **Jugar:** https://nacho131192.github.io/Warhammer40k/
 
-Tablero 3D con tres calidades gráficas (o carta 2D), IA con tres niveles, dos jugadores en la misma pantalla, constructor de ejércitos y facciones propias en JSON.
+Tablero 3D con cuatro calidades gráficas (o carta 2D), IA con tres niveles, dos jugadores en la misma pantalla, constructor de ejércitos y facciones propias en JSON.
 
 ## Ejecutar
 
@@ -36,8 +36,9 @@ Abre http://localhost:5173. Para jugar desde el móvil en la misma red wifi, usa
 | Girar la cámara | Botón derecho, o Q y R | Girar dos dedos |
 | Vista cenital | V | Botón |
 | Siguiente unidad / Mantener / Fin de fase | Tab o N / H / E | Botones |
+| Silenciar | S | Botón de sonido |
 | Deshacer / Medir / Encajar / Cancelar | Z / M / F / Esc | Botones |
 
 Cada envío a `main` pasa las pruebas y se publica en GitHub Pages (`.github/workflows/pages.yml`).
 
-Más información: [arquitectura](docs/ARQUITECTURA.md) y [facciones propias](docs/FACCIONES.md). Las reglas completas están dentro del juego.
+Más información: [arquitectura](docs/ARQUITECTURA.md) y [paquetes de datos privados](docs/FACCIONES.md). Las reglas completas están dentro del juego.

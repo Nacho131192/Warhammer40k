@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ChargeEvent, Session, TargetInfo, VolleyEvent } from '../app/session'
 import { orderBlock, ordersFor, projectedScore, reserveBlock, MANDATE_CAP, RESERVE_FROM, RESERVE_LAST } from '../engine/game'
-import { ability, controller, defOf, effectsOf, factionOf, isBroken, isEngaged, onTable, tide, weaponOf } from '../engine/query'
+import { ability, center, controller, defOf, effectsOf, factionOf, isBroken, isEngaged, onTable, tide, weaponOf } from '../engine/query'
 import type { LogEntry, PlayerId, Unit } from '../engine/types'
 import { PHASES, TIDE_NAME } from '../data/glossary'
 import { shootingVolley } from '../engine/combat'
@@ -11,19 +11,27 @@ import { BoardCanvas } from './BoardCanvas'
 import { go, useMedia, useSession, useStore } from './hooks'
 import { Glyph, Icon, type IconName } from './icons'
 import { Abilities, Stats, WeaponTable } from './parts'
+import { play } from '../app/audio'
+import { Slider } from './Options'
 import { TideTable } from './Setup'
 
-type Panel = 'registro' | 'marcador' | null
+type Panel = 'registro' | 'marcador' | 'sonido' | null
+const PANEL_NAME = { registro: 'Registro', marcador: 'Marcador', sonido: 'Sonido' }
 export function Battle({ session }: { session: Session }) {
   const s = useSession(session), wide = useMedia('(min-width: 1000px)'), api = useRef<BoardRenderer | null>(null)
   const [panel, setPanel] = useState<Panel>(null), [unitOpen, setUnitOpen] = useState(false)
   const top = useRef<HTMLElement>(null), dock = useRef<HTMLElement>(null), [inset, setInset] = useState({ top: 60, bottom: 120, left: 0, right: 0 })
   const g = s.state, sel = s.selected, st = useStore()
   useEffect(() => { session.start(); return () => session.stop() }, [session])
+  // La cámara acompaña a la IA cuando actúa fuera de la vista.
+  useEffect(() => session.onFx((ev, before, after) => {
+    if (!before.players[before.active].ai) return
+    for (const e of ev) if (e.t === 'move' || e.t === 'arrive' || e.t === 'volley') { const u = after.units.find(x => x.id === (e.t === 'volley' ? e.target : e.unit)); if (u && onTable(u)) { api.current?.focus(center(u)); return } }
+  }), [session])
   useEffect(() => { if (import.meta.env.DEV) (window as unknown as { __session: Session }).__session = session }, [session])
   useEffect(() => {
     // El tablero se encaja en el hueco libre. La barra inferior reserva una altura fija para no dar saltos.
-    const f = () => setInset({ top: (top.current?.offsetHeight ?? 0) + (wide ? 0 : 50), bottom: wide ? 96 : 150, left: wide ? 338 : 0, right: wide ? 62 : 0 })
+    const f = () => setInset({ top: (top.current?.offsetHeight ?? 0) + (wide ? 0 : 50), bottom: wide ? 150 : 200, left: wide ? 338 : 0, right: wide ? 62 : 0 })
     const ro = new ResizeObserver(f); if (top.current) ro.observe(top.current); f(); return () => ro.disconnect()
   }, [wide])
   useEffect(() => {
@@ -40,6 +48,7 @@ export function Battle({ session }: { session: Session }) {
       else if (k === 'h') s.hold()
       else if (k === 'e') s.endPhase()
       else if (k === 'f') api.current?.fit()
+      else if (k === 's') st.setSettings({ sound: !st.settings.sound })
       else if (k === 'v') api.current?.toggleTop()
       else if (k === 'q' || k === 'r') api.current?.rotate(k === 'q' ? 0.26 : -0.26, 0)
       else if (k === '+' || k === '-') api.current?.zoom(k === '+' ? 1.2 : 1 / 1.2, innerWidth / 2, innerHeight / 2)
@@ -67,15 +76,18 @@ export function Battle({ session }: { session: Session }) {
         <Tool icon="encajar" label="Ver todo el tablero (F)" onClick={() => api.current?.fit()} />
         {st.settings.graphics !== 'carta' && <Tool icon="camara" label="Vista cenital (V)" onClick={() => api.current?.toggleTop()} />}
         <Tool icon="registro" label="Registro de combate" on={panel === 'registro'} onClick={() => setPanel(panel === 'registro' ? null : 'registro')} />
+        <Tool icon={st.settings.sound ? 'audio' : 'mudo'} label="Sonido (S silencia)" on={panel === 'sonido'} onClick={() => setPanel(panel === 'sonido' ? null : 'sonido')} />
       </div>
+      <PhaseBanner s={s} />
       <div className="left-col">
       {wide && info && <ForecastBox s={s} info={info} />}
       {wide && !showUnit && s.tray.length > 0 && <DiceTray key={g.logN} s={s} />}
       {showUnit && <aside className="unit-panel" aria-label="Unidad seleccionada"><UnitPanel s={s} u={sel} onClose={() => (wide ? s.select(g.phase === 'despliegue' ? s.selectedId : null) : setUnitOpen(false))} /></aside>}
       </div>
-      {panel && <aside className="side-panel" aria-label={panel === 'registro' ? 'Registro de combate' : 'Marcador'}><header><h2>{panel === 'registro' ? 'Registro' : 'Marcador'}</h2><button className="icon-btn" aria-label="Cerrar" onClick={() => setPanel(null)}><Icon n="cerrar" /></button></header>{panel === 'registro' ? <Log s={s} /> : <Scoreboard s={s} />}</aside>}
+      {panel && <aside className="side-panel" aria-label={PANEL_NAME[panel]}><header><h2>{PANEL_NAME[panel]}</h2><button className="icon-btn" aria-label="Cerrar" onClick={() => setPanel(null)}><Icon n="cerrar" /></button></header>{panel === 'registro' ? <Log s={s} /> : panel === 'marcador' ? <Scoreboard s={s} /> : <SoundPanel />}</aside>}
       <section className="dock" ref={dock}>
         {!wide && s.tray.length > 0 && !unitOpen && <DiceTray key={g.logN} s={s} />}
+        {s.myTurn && <Roster s={s} onPick={u => { s.select(u.id); if (onTable(u)) api.current?.focus(center(u), true) }} />}
         <Dock s={s} wide={wide} unitOpen={unitOpen} onUnit={() => setUnitOpen(!unitOpen)} />
       </section>
       <Notice s={s} />
@@ -229,6 +241,34 @@ function Scoreboard({ s }: { s: Session }) {
       </section>)}
     </div>
   )
+}
+/** Tira de unidades propias: qué queda por actuar, de un vistazo. */
+function Roster({ s, onPick }: { s: Session; onPick: (u: Unit) => void }) {
+  const g = s.state, ready = new Set(s.pending.map(u => u.id)), own = g.units.filter(u => u.owner === g.active && u.figures.length)
+  if (own.length < 2 || s.askEnd) return null
+  return (
+    <div className="roster-strip" role="group" aria-label="Tus unidades">{own.map(u => {
+      const d = defOf(g, u), hp = u.figures.reduce((n, f) => n + f.hp, 0) / (u.startCount * d.hp), why = u.reserve ? 'en reserva' : isBroken(g, u) ? 'quebrada' : ready.has(u.id) ? 'lista' : 'ya no actúa'
+      return <button key={u.id} data-ready={ready.has(u.id)} data-broken={isBroken(g, u)} aria-pressed={u.id === s.selectedId} title={`${u.name}: ${why}`} aria-label={`${u.name}, ${why}`} onClick={() => onPick(u)}><b>{initials(u.name)}</b><span>{u.reserve ? 'Res' : u.figures.length}</span><i style={{ width: `${hp * 100}%` }} /></button>
+    })}</div>
+  )
+}
+const initials = (n: string) => { const w = n.replace(/[«»]/g, '').split(' ').filter(x => x.length > 2 || /\d/.test(x)); return w.slice(0, 3).map(x => (/^\d/.test(x) ? x : x[0].toUpperCase())).join('') }
+/** Aviso breve al cambiar de fase o ronda; no bloquea la partida. */
+function PhaseBanner({ s }: { s: Session }) {
+  const g = s.state, key = `${g.round}-${g.phase}`, prev = useRef(key), [text, setText] = useState<[string, string] | null>(null)
+  useEffect(() => {
+    if (prev.current === key || g.phase === 'fin') return
+    const newRound = prev.current.split('-')[0] !== String(g.round); prev.current = key
+    const p = PHASES.find(x => x.id === g.phase); if (!p) return
+    setText([newRound ? `Ronda ${g.round}` : p.name, newRound ? `${TIDE_NAME[tide(g)]}. Empieza ${g.players[g.initiative].name}` : p.hint])
+    const t = setTimeout(() => setText(null), 1700); return () => clearTimeout(t)
+  }, [key])
+  return text && <div className="phase-banner" role="status" key={key}><b>{text[0]}</b><span>{text[1]}</span></div>
+}
+function SoundPanel() {
+  const st = useStore(), v = st.settings
+  return <div className="sound-panel"><button className="btn" aria-pressed={!v.sound} onClick={() => st.setSettings({ sound: !v.sound })}><Icon n={v.sound ? 'audio' : 'mudo'} />{v.sound ? 'Silenciar' : 'Activar sonido'}</button><label>Efectos<Slider label="Volumen de efectos" v={v.volume} set={volume => st.setSettings({ volume })} done={() => play('dice')} /></label><label>Música<Slider label="Volumen de la música" v={v.music} set={music => st.setSettings({ music })} /></label></div>
 }
 function Notice({ s }: { s: Session }) {
   const [shown, setShown] = useState<string | null>(null), n = s.notice

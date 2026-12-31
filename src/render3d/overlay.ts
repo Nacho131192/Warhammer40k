@@ -52,8 +52,8 @@ export function paintOverlay(g: CanvasRenderingContext2D, k: number, sc: BoardSc
     if (!onTable(u)) continue
     const r = defOf(s, u).radius, sel = u.id === sc.selectedId, tar = u.id === sc.targetId, ready = sc.ready.has(u.id), hov = u.id === sc.hoverId
     if (!sel && !tar && !ready && !hov) continue
-    g.beginPath(); for (const f of u.figures) circle(f.pos.x, f.pos.y, r + (sel || tar ? 0.34 : 0.2))(); g.fillStyle = INK; g.fill()
-    g.beginPath(); for (const f of u.figures) circle(f.pos.x, f.pos.y, r + (sel || tar ? 0.27 : 0.14))(); g.fillStyle = tar ? BAD : sel ? WHITE : hov ? '#bfe9f5' : '#ffc83a'; g.fill()
+    g.beginPath(); for (const f of u.figures) circle(f.pos.x, f.pos.y, r + (sel || tar ? 0.3 : 0.13))(); g.fillStyle = INK; g.fill()
+    g.beginPath(); for (const f of u.figures) circle(f.pos.x, f.pos.y, r + (sel || tar ? 0.24 : 0.08))(); g.fillStyle = tar ? BAD : sel ? WHITE : hov ? '#bfe9f5' : '#ffc83a'; g.fill()
   }
   if (sc.measure) {
     const { a, b } = sc.measure, L = dist(a, b), nx = -(b.y - a.y) / (L || 1), ny = (b.x - a.x) / (L || 1)
