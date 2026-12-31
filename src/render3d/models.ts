@@ -1,0 +1,289 @@
+/** Miniaturas de Bajamar. Diseño original, construido por código. El frente mira a +X; medidas en pulgadas. */
+import type * as THREE from 'three'
+import type { Faction, UnitDef } from '../engine/types'
+import { Kit, type P3, type Paint } from './kit'
+
+export const SIDE = ['#c2186f', '#1c63bd'] as const
+const steel: Paint = { c: '#8d979b', metal: 0.85, rough: 0.42 }, iron: Paint = { c: '#4a5256', metal: 0.7, rough: 0.55 }, brass: Paint = { c: '#c8963c', metal: 0.9, rough: 0.35 }
+const wood: Paint = { c: '#7d5836', rough: 0.85 }, leather: Paint = { c: '#5b3d2a', rough: 0.8 }, skin: Paint = { c: '#c08a68', rough: 0.7 }, rope: Paint = { c: '#c9b283', rough: 0.95 }
+const lamp: Paint = { c: '#ffd890', rough: 0.4, glow: 2.2 }, lens: Paint = { c: '#8fe6ff', rough: 0.2, glow: 1.3 }
+const oil: Paint = { c: '#e0a526', rough: 0.55 }, tar: Paint = { c: '#3a3f42', rough: 0.8 }
+const linen: Paint = { c: '#ece6d6', rough: 0.9 }, rust: Paint = { c: '#c4562b', rough: 0.8 }
+const navy: Paint = { c: '#33485f', rough: 0.75 }, hull: Paint = { c: '#75838c', metal: 0.45, rough: 0.55 }, red: Paint = { c: '#8f2f2a', metal: 0.3, rough: 0.6 }
+const pearl: Paint = { c: '#e9dcd4', metal: 0.25, rough: 0.28 }, flesh: Paint = { c: '#2b8a87', rough: 0.45 }, dark: Paint = { c: '#174b55', rough: 0.4 }, polyp: Paint = { c: '#f0785c', rough: 0.6 }, bio: Paint = { c: '#7dffd8', rough: 0.4, glow: 1.8 }
+
+interface Body { h?: number; coat?: Paint; legs?: Paint; chest?: Paint; wide?: number; skirt?: number; step?: number; lean?: number }
+/** Cuerpo humano. Devuelve los puntos de anclaje de hombros y cabeza. */
+function body(k: Kit, o: Body = {}) {
+  const h = o.h ?? 1.5, w = (o.wide ?? 1) * 0.2, step = o.step ?? 0.14, lean = o.lean ?? 0.04
+  const legs = o.legs ?? tar, coat = o.coat ?? oil, hip = h * 0.46, sh = h * 0.78
+  for (const z of [1, -1]) {
+    const f = z * step
+    k.rod(legs, [0, hip, z * w * 0.5], [f * 0.7 + 0.05, h * 0.24, z * w * 0.6], w * 0.5, w * 0.4)
+    k.rod(legs, [f * 0.7 + 0.05, h * 0.24, z * w * 0.6], [f, 0.05, z * w * 0.65], w * 0.4, w * 0.34)
+    k.box(leather, [w * 1.15, 0.09, w * 0.62], [f + 0.05, 0.045, z * w * 0.65])
+  }
+  k.lathe(o.chest ?? coat, [[w * 0.72, 0], [w * 0.82, (sh - hip) * 0.4], [w * 1.02, (sh - hip) * 0.85], [w * 0.5, (sh - hip) * 1.08]], [0, hip, 0], [0, 0, -lean], [0.78, 1, 1.08])
+  if (o.skirt) k.lathe(coat, [[w * (1.15 + o.skirt), -h * 0.24], [w * 1.0, -h * 0.06], [w * 0.8, h * 0.03]], [0, hip, 0], [0, 0, 0], [0.85, 1, 1.05])
+  k.ring(leather, w * 0.8, 0.025, [0, hip + 0.03, 0], [Math.PI / 2, 0, 0])
+  return { sh: [lean, sh - 0.04, 0] as P3, w, head: [lean + 0.02, sh + h * 0.12, 0] as P3, h }
+}
+type B = ReturnType<typeof body>
+function arm(k: Kit, b: B, side: 1 | -1, hand: P3, m: Paint, pad?: Paint) {
+  const s: P3 = [b.sh[0], b.sh[1], side * b.w * 1.15], mid: P3 = [(s[0] + hand[0]) / 2 - 0.03, (s[1] + hand[1]) / 2 - 0.09, (s[2] + hand[2]) / 2 + side * 0.07]
+  k.rod(m, s, mid, b.w * 0.42, b.w * 0.34).rod(m, mid, hand, b.w * 0.34, b.w * 0.27).ball(leather, b.w * 0.34, hand)
+  if (pad) k.ball(pad, [b.w * 0.6, b.w * 0.42, b.w * 0.6], [s[0], s[1] + 0.03, s[2]])
+}
+const face = (k: Kit, b: B, r = 0.125) => { k.ball(skin, [r, r * 1.12, r * 0.95], b.head) }
+function hardhat(k: Kit, b: B, m: Paint) { face(k, b); const [x, y] = b.head; k.lathe(m, [[0.21, 0], [0.155, 0.02], [0.14, 0.09], [0.07, 0.15], [0, 0.16]], [x, y + 0.03, 0]); k.box(m, [0.3, 0.03, 0.03], [x, y + 0.17, 0]); k.ball(lamp, 0.04, [x + 0.16, y + 0.1, 0]) }
+function diver(k: Kit, b: B, m: Paint, r = 0.2) {
+  const [x, y] = b.head
+  k.ball(m, r, [x, y + 0.03, 0]).ring(m, r * 0.95, 0.035, [x, y - r * 0.6, 0], [Math.PI / 2, 0, 0])
+  k.ring(brass, r * 0.5, 0.028, [x + r * 0.86, y + 0.04, 0], [0, Math.PI / 2, 0]).ball(lens, [0.03, r * 0.45, r * 0.45], [x + r * 0.85, y + 0.04, 0])
+  for (const z of [1, -1]) k.ring(brass, r * 0.3, 0.02, [x + r * 0.2, y + 0.05, z * r * 0.93]).ball(lens, [r * 0.25, r * 0.25, 0.02], [x + r * 0.2, y + 0.05, z * r * 0.93])
+}
+function hood(k: Kit, b: B, m: Paint) { face(k, b, 0.11); const [x, y] = b.head; k.lathe(m, [[0.2, -0.16], [0.18, 0.02], [0.1, 0.17], [0, 0.25]], [x - 0.04, y, 0], [0, 0, 0.22]); k.box(tar, [0.03, 0.05, 0.17], [x + 0.11, y + 0.02, 0]) }
+function cap(k: Kit, b: B, side: Paint) { face(k, b); const [x, y] = b.head; k.lathe(linen, [[0.13, 0], [0.18, 0.05], [0.17, 0.09], [0, 0.11]], [x, y + 0.08, 0]).ring(side, 0.13, 0.025, [x, y + 0.09, 0], [Math.PI / 2, 0, 0]) }
+/** Arma larga en las dos manos, apuntando al frente. */
+function gun(k: Kit, b: B, m: Paint, len: number, r: number, sleeve: Paint, o: { drum?: Paint; mouth?: number; pad?: Paint; stock?: Paint } = {}) {
+  const y = b.sh[1] - 0.13, z = -0.1
+  arm(k, b, -1, [0.16, y - 0.05, z], sleeve, o.pad); arm(k, b, 1, [0.36, y - 0.03, z + 0.05], sleeve, o.pad)
+  k.box(o.stock ?? wood, [0.3, 0.1, 0.06], [0.02, y - 0.02, z]).box(iron, [0.26, 0.12, 0.09], [0.24, y, z]).rod(m, [0.3, y + 0.02, z], [0.3 + len, y + 0.02, z], r, o.mouth ?? r)
+  if (o.drum) k.rod(o.drum, [0.24, y - 0.12, z - 0.07], [0.24, y - 0.12, z + 0.09], 0.09)
+}
+const pole = (k: Kit, a: P3, b: P3, r = 0.03, m = wood) => k.rod(m, a, b, r)
+/** Hoja curva en el plano XY. */
+function sickle(k: Kit, at: P3, size: number, rot: P3, m = steel) {
+  const pts: [number, number][] = []
+  for (let i = 0; i <= 8; i++) { const a = -0.4 + (i / 8) * 2.7; pts.push([Math.cos(a) * size, Math.sin(a) * size]) }
+  for (let i = 8; i >= 0; i--) { const a = -0.4 + (i / 8) * 2.7, r = size * (0.99 - 0.24 * Math.sin((Math.PI * (8 - i)) / 8 * 0.9 + 0.15)); pts.push([Math.cos(a) * r, Math.sin(a) * r]) }
+  k.plate(m, pts, 0.025, at, rot)
+}
+const blade = (k: Kit, a: P3, b: P3, w = 0.07) => k.rod({ ...steel, rough: 0.25 }, a, b, w, 0.012, 4)
+function sail(k: Kit, m: Paint, h: number, w: number, at: P3, stripe?: Paint) {
+  const [x, y, z] = at
+  k.rod(wood, [x, y - 0.1, z], [x, y + h, z], 0.05, 0.03)
+  k.plate(m, [[0, h * 0.1], [-w, h * 0.16], [-w * 0.55, h * 0.55], [0, h * 0.97]], 0.03, [x - 0.03, y, z], [0, 0.18, 0])
+  if (stripe) k.plate(stripe, [[-w * 0.03, h * 0.34], [-w * 0.77, h * 0.36], [-w * 0.64, h * 0.47], [-w * 0.03, h * 0.47]], 0.045, [x - 0.03, y, z], [0, 0.18, 0])
+}
+/** Casco de barco con proa, borda y cubierta. */
+function ship(k: Kit, L: number, W: number, H: number, y: number, m: Paint, low: Paint, deck = wood) {
+  const plan = (s: number): [number, number][] => [[L * 0.5, 0], [L * 0.3, W * 0.42 * s], [-L * 0.32, W * 0.5 * s], [-L * 0.48, W * 0.34 * s], [-L * 0.48, -W * 0.34 * s], [-L * 0.32, -W * 0.5 * s], [L * 0.3, -W * 0.42 * s]]
+  const up: P3 = [-Math.PI / 2, 0, 0]
+  k.plate(low, plan(0.7).map(([a, b]) => [a * 0.9, b]), H * 0.4, [0, y + H * 0.2, 0], up)
+  k.plate(m, plan(1), H * 0.55, [0, y + H * 0.62, 0], up)
+  k.plate(deck, plan(0.86).map(([a, b]) => [a * 0.93, b]), 0.06, [0, y + H * 0.91, 0], up)
+  return y + H * 0.93
+}
+function leg(k: Kit, hip: P3, foot: P3, r: number, m: Paint, joint: Paint, lift = 0.55) {
+  const knee: P3 = [(hip[0] + foot[0] * 1.6) / 2.6, hip[1] + lift, hip[2] + (foot[2] - hip[2]) * 0.62]
+  k.rod(m, hip, knee, r * 0.8, r).rod(m, knee, [foot[0], 0.12, foot[2]], r, r * 0.55).ball(joint, r * 1.35, knee).ball(joint, r * 1.2, hip).lathe(joint, [[r * 2, 0], [r * 1.6, 0.07], [r * 0.5, 0.16]], [foot[0], 0, foot[2]])
+}
+function turret(k: Kit, at: P3, s: number, m: Paint, barrels: number, len: number) {
+  k.lathe(m, [[s * 1.05, 0], [s, s * 0.6], [s * 0.7, s * 0.85], [0, s * 0.88]], at, [0, 0, 0], [1.15, 1, 1])
+  for (let i = 0; i < barrels; i++) { const z = at[2] + (i - (barrels - 1) / 2) * s * 0.62; k.rod(iron, [at[0] + s * 0.7, at[1] + s * 0.45, z], [at[0] + s + len, at[1] + s * 0.58, z], s * 0.17, s * 0.14).rod(brass, [at[0] + s + len - 0.12, at[1] + s * 0.575, z], [at[0] + s + len, at[1] + s * 0.58, z], s * 0.2) }
+}
+
+type Sculpt = (k: Kit, side: Paint, alt: boolean) => void
+const crewman = (k: Kit, side: Paint, wide = 1) => { const b = body(k, { coat: oil, skirt: 0.12, wide }); k.box(side, [0.05, 0.2, 0.26], [b.sh[0] - 0.19, b.sh[1] - 0.17, 0]); return b }
+const SCULPTS: Record<string, Sculpt> = {
+  /* ---------- Compañía del Dique ---------- */
+  capataz(k, s) {
+    const b = body(k, { h: 1.8, coat: oil, skirt: 0.45, wide: 1.2 })
+    hardhat(k, b, { c: '#f3efe2', rough: 0.4 }); arm(k, b, 1, [0.42, 0.95, 0.42], oil, s); arm(k, b, -1, [0.3, 1.55, -0.42], oil, s)
+    k.rod(steel, [0.3, 1.1, -0.42], [0.3, 2.15, -0.42], 0.035).box(iron, [0.52, 0.27, 0.27], [0.32, 2.2, -0.42]).ring(brass, 0.12, 0.03, [0.32, 2.03, -0.42], [Math.PI / 2, 0, 0])
+    k.rod(linen, [0.42, 0.95, 0.24], [0.42, 0.95, 0.66], 0.06).box(s, [0.03, 0.62, 0.2], [0.2, 0.95, 0.05])
+  },
+  aparejadora(k, s) {
+    const b = body(k, { h: 1.6, coat: linen, skirt: 0.4 }); hardhat(k, b, oil); arm(k, b, 1, [0.4, 1.15, 0.36], linen, s); arm(k, b, -1, [0.12, 0.85, -0.38], linen)
+    k.box(leather, [0.3, 0.34, 0.2], [-0.24, 1.05, 0]).box(s, [0.02, 0.2, 0.07], [-0.4, 1.06, 0]).box(s, [0.02, 0.07, 0.2], [-0.4, 1.06, 0])
+    pole(k, [0.4, 0.05, 0.36], [0.4, 1.95, 0.36]); k.box(iron, [0.17, 0.05, 0.17], [0.4, 1.78, 0.36]).ball(lamp, 0.1, [0.4, 1.66, 0.36])
+  },
+  cuadrilla(k, s, alt) {
+    const b = crewman(k, s); hardhat(k, b, oil)
+    if (alt) { gun(k, b, steel, 0.8, 0.05, oil, { pad: s, mouth: 0.03 }); blade(k, [1.05, b.sh[1] - 0.11, -0.1], [1.35, b.sh[1] - 0.11, -0.1], 0.08); k.rod(iron, [-0.24, 0.8, 0.1], [-0.24, 1.35, 0.1], 0.09) }
+    else gun(k, b, iron, 0.4, 0.06, oil, { drum: brass, pad: s })
+  },
+  escuderos(k, s, alt) {
+    const b = body(k, { h: 1.65, coat: tar, chest: iron, wide: 1.4 }); diver(k, b, iron, 0.17)
+    arm(k, b, 1, [0.38, 0.95, 0.2], tar, steel)
+    k.box(steel, [0.09, 1.35, 0.8], [0.47, 0.82, 0.12]).box(s, [0.03, 0.28, 0.72], [0.53, 1.12, 0.12]).ring(brass, 0.15, 0.03, [0.54, 0.72, 0.12], [0, Math.PI / 2, 0])
+    for (const y of [0.25, 1.4]) k.box(iron, [0.12, 0.07, 0.84], [0.48, y, 0.12])
+    if (alt) { arm(k, b, -1, [0.15, 1.5, -0.42], tar, steel); k.rod(steel, [0.15, 1.2, -0.42], [0.15, 1.95, -0.42], 0.03).box(iron, [0.32, 0.18, 0.18], [0.17, 1.95, -0.42]) }
+    else { arm(k, b, -1, [0.3, 1.05, -0.38], tar, steel); for (const z of [-0.33, -0.43]) k.rod(iron, [0.2, 1.08, z], [0.85, 1.08, z], 0.045) }
+  },
+  buzos(k, s, alt) {
+    const b = body(k, { h: 1.5, coat: { c: '#b9753c', rough: 0.75 }, legs: { c: '#a4642f', rough: 0.8 }, wide: 1.2 }); diver(k, b, brass, 0.21)
+    for (const z of [0.1, -0.1]) k.rod(steel, [-0.25, 0.72, z], [-0.25, 1.28, z], 0.09).ball(steel, 0.09, [-0.25, 1.28, z])
+    k.tube(tar, [[-0.25, 1.35, 0.1], [-0.3, 1.6, 0.2], [0, 1.55, 0.24]], 0.03, 0.03).box(s, [0.03, 0.17, 0.24], [0.19, 1.0, 0])
+    alt ? gun(k, b, brass, 0.45, 0.05, oil, { mouth: 0.11, drum: rust }) : gun(k, b, iron, 0.42, 0.07, oil, { pad: s })
+  },
+  morteros(k, s) {
+    k.lathe(iron, [[0.5, 0], [0.48, 0.09], [0.2, 0.13]], [0.16, 0, 0]).rod(steel, [0.05, 0.14, 0], [0.55, 1.15, 0], 0.17, 0.2, 12).ring(brass, 0.2, 0.035, [0.55, 1.15, 0], [0, Math.PI / 2, -0.46 + Math.PI / 2]).ball(tar, 0.15, [0.54, 1.12, 0])
+    for (const z of [1, -1]) pole(k, [0.4, 0.8, 0], [0.75, 0.03, z * 0.36], 0.035, iron)
+    body(k, { h: 1.35, coat: oil, skirt: 0.1, step: 0.02 })
+    k.ball(skin, 0.11, [0.05, 1.22, 0]).lathe(oil, [[0.2, 0], [0.14, 0.02], [0.1, 0.12], [0, 0.15]], [0.05, 1.25, 0]).box(s, [0.24, 0.05, 0.42], [-0.02, 1.03, 0])
+    for (const [x, z] of [[-0.45, 0.42], [-0.62, 0.22], [-0.42, 0.18]] as const) k.ball(iron, 0.12, [x, 0.12, z])
+  },
+  grua(k, s, alt) {
+    for (const z of [1, -1]) { leg(k, [-0.1, 1.55, z * 0.6], [z * 0.35, 0, z * 0.95], 0.16, oil, iron, 0.1); k.rod(steel, [0.05, 1.4, z * 0.62], [z * 0.35 + 0.1, 0.5, z * 0.92], 0.05) }
+    k.box(iron, [1.5, 0.32, 1.15], [-0.05, 1.7, 0]).box(oil, [0.85, 0.9, 0.9], [0.15, 2.25, 0]).box(lens, [0.03, 0.42, 0.66], [0.59, 2.35, 0]).box(tar, [0.95, 0.08, 1], [0.15, 2.73, 0]).box(iron, [0.6, 0.62, 1], [-0.6, 2.12, 0]).box(s, [0.62, 0.26, 1.03], [-0.6, 2.2, 0])
+    for (const z of [0.2, -0.2]) k.rod(oil, [-0.4, 2.7, z], [1.5, 4.1, z * 0.4], 0.05)
+    for (let i = 1; i < 6; i++) { const t = i / 6; k.rod(oil, [-0.4 + 1.9 * t, 2.7 + 1.4 * t, 0.2 - 0.12 * t], [-0.4 + 1.9 * (t - 0.12), 2.7 + 1.4 * (t - 0.12), -0.2 + 0.12 * t], 0.025) }
+    k.rod(tar, [1.5, 4.1, 0], [1.5, 2.3, 0], 0.02).ring(steel, 0.16, 0.05, [1.5, 2.15, 0]).rod(tar, [-0.6, 3.25, 0], [1.5, 4.1, 0], 0.015).rod(iron, [-0.6, 2.4, 0], [-0.6, 3.25, 0], 0.05).rod(iron, [-0.75, 2.4, 0.35], [-0.75, 3.1, 0.35], 0.08).ball(lamp, 0.09, [0.55, 2.85, 0.35])
+    alt ? k.rod(steel, [0.4, 1.75, 0.68], [2.1, 1.85, 0.68], 0.09, 0.07).ring(brass, 0.11, 0.03, [2.05, 1.85, 0.68], [0, Math.PI / 2, 0]) : k.rod(iron, [0.3, 1.75, 0.68], [1.2, 1.95, 0.68], 0.2, 0.23, 12).ball(tar, 0.17, [1.2, 1.95, 0.68])
+    k.rod(iron, [0.4, 1.7, -0.68], [1.1, 1.35, -0.72], 0.1); for (const d of [0.16, -0.16]) k.rod(steel, [1.1, 1.35, -0.72], [1.55, 1.25 + d, -0.72 + d], 0.07, 0.02)
+  },
+  tuneladora(k, s) {
+    for (const z of [1, -1]) { k.plate(tar, [[-1.6, 0.1], [1.0, 0.1], [1.35, 0.5], [1.1, 0.95], [-1.6, 0.95], [-1.9, 0.5]], 0.5, [0, 0, z * 0.95]); for (let i = 0; i < 6; i++) k.rod(steel, [-1.5 + i * 0.5, 0.45, z * 1.0], [-1.5 + i * 0.5, 0.45, z * 1.24], 0.21, 0.21, 10) }
+    k.rod(oil, [-1.8, 1.3, 0], [0.95, 1.3, 0], 0.92, 0.98, 16).rod(iron, [0.9, 1.3, 0], [1.15, 1.3, 0], 1.06, 1.06, 18)
+    for (const x of [-1.4, -0.5, 0.4]) k.ring(iron, 0.97, 0.06, [x, 1.3, 0], [0, Math.PI / 2, 0])
+    k.lathe(steel, [[1.0, 0], [0.8, 0.35], [0.42, 0.75], [0, 1.0]], [1.15, 1.3, 0], [0, 0, -Math.PI / 2])
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; for (const [r, x] of [[0.88, 1.35], [0.52, 1.75]] as const) k.cone(brass, 0.09, 0.26, [x, 1.3 + Math.sin(a + x) * r, Math.cos(a + x) * r], [0, 0, -Math.PI / 2], 5) }
+    k.box(s, [0.9, 0.09, 0.9], [-0.95, 2.2, 0]).box(iron, [0.7, 0.45, 0.8], [-0.2, 2.35, 0]).box(lens, [0.03, 0.16, 0.6], [0.16, 2.42, 0]).rod(steel, [0, 2.45, 0.55], [1.7, 2.55, 0.55], 0.09, 0.07).rod(iron, [-1.6, 2.0, 0.4], [-1.6, 2.9, 0.4], 0.12).rod(iron, [-1.6, 2.0, -0.4], [-1.6, 2.75, -0.4], 0.12).ball(lamp, 0.11, [0.18, 2.62, -0.25]).ball(lamp, 0.11, [0.18, 2.62, 0.25])
+  },
+  /* ---------- Hijas de la Sal ---------- */
+  matriarca(k, s) {
+    const b = body(k, { h: 1.75, coat: linen, legs: rust, skirt: 0.5 }); hood(k, b, rust); arm(k, b, 1, [0.38, 1.1, 0.45], linen, s); arm(k, b, -1, [0.2, 1.75, -0.45], linen, s)
+    blade(k, [0.38, 1.1, 0.45], [1.05, 0.75, 0.55]); blade(k, [0.2, 1.75, -0.45], [0.75, 2.3, -0.5])
+    for (const z of [0.35, -0.35]) { pole(k, [-0.15, 1.1, z * 0.4], [-0.4, 2.45, z * 1.5], 0.025); k.plate(z > 0 ? s : linen, [[0, 0], [-0.15, 0.95], [0.4, 0.2]], 0.02, [-0.32, 1.45, z * 1.2], [0, 0.4 * Math.sign(z), 0]) }
+  },
+  vigia(k, s) {
+    const b = body(k, { h: 1.6, coat: { c: '#cdbf9c', rough: 0.95 }, legs: linen, skirt: 0.55 }); hood(k, b, { c: '#b8a985', rough: 0.95 }); gun(k, b, steel, 1.15, 0.03, linen, { stock: wood }); k.rod(brass, [0.2, b.sh[1], -0.1], [0.5, b.sh[1], -0.1], 0.035).box(s, [0.03, 0.4, 0.24], [-0.22, 1.0, 0])
+  },
+  segadoras(k, s, alt) {
+    const b = body(k, { h: 1.4, coat: linen, legs: linen, skirt: 0.2, step: 0.2, lean: 0.09 }); hood(k, b, rust); k.plate(s, [[0, 0], [-0.4, 0.1], [-0.32, -0.12]], 0.03, [-0.05, b.sh[1], 0.05])
+    if (alt) { arm(k, b, -1, [0.2, 1.3, -0.34], linen); arm(k, b, 1, [0.35, 0.85, 0.25], linen); pole(k, [-0.6, 1.2, -0.34], [0.85, 1.42, -0.34], 0.028); blade(k, [0.85, 1.42, -0.34], [1.2, 1.47, -0.34], 0.06); k.ball(rust, 0.13, [-0.26, 0.95, 0]) }
+    else { arm(k, b, -1, [0.32, 1.12, -0.32], linen); arm(k, b, 1, [0.25, 0.7, 0.34], linen); sickle(k, [0.48, 1.3, -0.32], 0.25, [0, 0, -0.5]); k.rod(rope, [0.25, 0.7, 0.34], [0.28, 0.42, 0.38], 0.015).ball(lens, 0.07, [0.28, 0.38, 0.38]) }
+  },
+  danzantes(k, s) {
+    const b = body(k, { h: 1.55, coat: rust, legs: linen, skirt: 0.7, step: 0.24, lean: 0.12 }); hood(k, b, linen); arm(k, b, 1, [0.4, 1.2, 0.3], rust, s); arm(k, b, -1, [0.05, 1.35, -0.42], rust, s)
+    pole(k, [0.75, 1.0, 0.75], [-0.35, 1.55, -1.0], 0.03); sickle(k, [-0.1, 1.5, -0.95], 0.45, [Math.PI / 2, 0, 1.2])
+  },
+  tiradoras(k, s) {
+    const c: Paint = { c: '#d9cfb4', rough: 0.95 }; const b = body(k, { h: 1.3, coat: c, legs: c, skirt: 0.6, step: 0.2, lean: 0.1 }); hood(k, b, c); gun(k, b, steel, 1.05, 0.028, c); pole(k, [0.95, b.sh[1] - 0.12, -0.1], [1.05, 0, 0.12], 0.018, iron); pole(k, [0.95, b.sh[1] - 0.12, -0.1], [1.05, 0, -0.32], 0.018, iron); k.box(s, [0.03, 0.26, 0.2], [-0.2, 0.85, 0])
+  },
+  patinadoras(k, s, alt) {
+    k.plate(wood, [[0.95, 0], [0.5, 0.2], [-0.7, 0.2], [-0.85, 0], [-0.7, -0.2], [0.5, -0.2]], 0.07, [0, 0.28, 0], [-Math.PI / 2, 0, 0]); for (const x of [0.6, -0.55]) k.plate(steel, [[-0.24, 0.2], [0.24, 0.2], [0.18, 0], [-0.2, 0]], 0.03, [x, 0.02, 0])
+    sail(k, linen, 2.1, 0.95, [0.25, 0.35, 0], s)
+    const b = body(k, { h: 1.35, coat: rust, legs: linen, step: 0.22, lean: 0.1 }); hood(k, b, rust); arm(k, b, 1, [0.25, 1.1, 0.12], rust)
+    if (alt) { arm(k, b, -1, [0.1, 1.3, -0.35], rust); pole(k, [-0.6, 1.2, -0.35], [0.9, 1.42, -0.35], 0.03); blade(k, [0.9, 1.42, -0.35], [1.25, 1.48, -0.35], 0.06) } else { arm(k, b, -1, [0.3, 1.0, -0.32], rust); k.rod(steel, [0.15, 1.02, -0.32], [0.95, 1.05, -0.32], 0.035) }
+  },
+  cometas(k, s) {
+    const y = 1.5
+    k.plate(linen, [[0.75, 0], [-0.1, 1.05], [-0.4, 0.95], [-0.2, 0], [-0.4, -0.95], [-0.1, -1.05]], 0.03, [0, y + 1.0, 0], [-Math.PI / 2, 0, 0.14]).plate(s, [[0.4, 0], [-0.05, 0.5], [-0.2, 0], [-0.05, -0.5]], 0.05, [0, y + 1.02, 0], [-Math.PI / 2, 0, 0.14])
+    k.rod(wood, [0.75, y + 1.1, 0], [-0.55, y + 0.9, 0], 0.03); for (const z of [0.5, -0.5]) k.rod(rope, [0, y + 1, z], [0, y + 0.35, 0], 0.012)
+    k.rod(rust, [-0.75, y - 0.08, 0], [0.2, y + 0.18, 0], 0.13, 0.18).ball(skin, 0.11, [0.38, y + 0.24, 0]).cone(rust, 0.15, 0.32, [0.28, y + 0.3, 0], [0, 0, 1.2]); for (const z of [0.09, -0.09]) k.rod(linen, [-0.7, y - 0.08, z], [-1.25, y - 0.22, z * 1.8], 0.08, 0.05)
+    k.rod(brass, [0.2, y - 0.02, -0.18], [0.85, y - 0.12, -0.18], 0.05, 0.1).rod({ c: '#cfe3e6', rough: 0.3 }, [0, 0.05, 0], [-0.1, y - 0.1, 0], 0.025)
+  },
+  yate(k, s) {
+    const d = ship(k, 3.6, 1.05, 0.75, 0.55, linen, rust)
+    for (const z of [1, -1]) { k.rod(wood, [0.2, 1.05, 0], [0.1, 0.55, z * 1.45], 0.07); k.plate(steel, [[-0.7, 0.32], [0.75, 0.32], [0.95, 0.45], [0.7, 0.02], [-0.65, 0.02]], 0.07, [0.1, 0, z * 1.45]) }
+    k.plate(steel, [[-0.3, 0.6], [0.3, 0.6], [0.25, 0.02], [-0.25, 0.02]], 0.06, [-1.35, 0, 0]); sail(k, linen, 3.6, 1.65, [0.25, d, 0], s); k.plate(s, [[0, 0], [1.35, 0.05], [0.05, 2.5]], 0.03, [0.33, d + 0.15, 0], [0, -0.12, 0])
+    k.cone(steel, 0.2, 0.8, [2.05, 1.05, 0], [0, 0, -Math.PI / 2], 6); k.rod(wood, [0.75, d, 0], [0.75, d + 0.4, 0], 0.08).rod(steel, [0.5, d + 0.42, 0], [1.6, d + 0.5, 0], 0.05).tube(wood, [[1.05, d + 0.45, 0.62], [1.25, d + 0.46, 0.3], [1.3, d + 0.46, 0], [1.25, d + 0.46, -0.3], [1.05, d + 0.45, -0.62]], 0.04, 0.04)
+    k.rod(rust, [-1.1, d, 0.1], [-1.1, d + 0.65, 0.1], 0.18, 0.14).cone(linen, 0.17, 0.4, [-1.1, d + 0.85, 0.1])
+  },
+  /* ---------- Coro Abisal ---------- */
+  cantor(k, s) {
+    k.lathe(dark, [[0.55, 0], [0.42, 0.25], [0.24, 0.8], [0.3, 1.25], [0.16, 1.6]], [0, 0, 0]); for (let i = 0; i < 6; i++) { const a = i * 1.05; k.tube(dark, [[0, 0.3, 0], [Math.cos(a) * 0.4, 0.12, Math.sin(a) * 0.4], [Math.cos(a) * 0.72, 0.05, Math.sin(a) * 0.72]], 0.13, 0.03) }
+    k.ball(flesh, [0.24, 0.2, 0.22], [0.08, 1.72, 0]); for (const z of [0.1, -0.1]) k.ball(bio, 0.05, [0.27, 1.76, z])
+    for (const [z, h] of [[0.32, 2.5], [-0.32, 2.35], [0.12, 2.8], [-0.12, 2.65]] as const) { k.tube(pearl, [[-0.05, 1.35, z * 0.6], [-0.35, 1.9, z], [-0.1, h, z * 1.7]], 0.09, 0.06); k.lathe(polyp, [[0.05, 0], [0.09, 0.12], [0.22, 0.26]], [-0.1, h, z * 1.7], [0, 0, -0.7]) }
+    for (const z of [1, -1]) k.tube(flesh, [[0.05, 1.3, z * 0.25], [0.4, 1.1, z * 0.5], [0.7, 1.35, z * 0.45]], 0.1, 0.05).cone(pearl, 0.08, 0.35, [0.8, 1.45, z * 0.45], [0, 0, -0.9], 6)
+    k.ring(s, 0.3, 0.06, [0, 1.02, 0], [Math.PI / 2, 0, 0])
+  },
+  madre(k, s) {
+    k.lathe(flesh, [[0.85, 0], [0.8, 0.3], [0.6, 0.75], [0.62, 1.15], [0.35, 1.5]], [0, 0, 0]); for (let i = 0; i < 14; i++) { const a = i * 2.4, y = 0.35 + (i / 14) * 1.05, r = 0.78 - y * 0.25; k.ball(i % 3 ? polyp : bio, 0.13 + (i % 4) * 0.025, [Math.cos(a) * r, y, Math.sin(a) * r]) }
+    for (let i = 0; i < 9; i++) { const a = i * 0.7; k.tube(polyp, [[0, 1.4, 0], [Math.cos(a) * 0.35, 1.85, Math.sin(a) * 0.35], [Math.cos(a) * 0.62, 1.75 + (i % 3) * 0.18, Math.sin(a) * 0.62]], 0.08, 0.03) }
+    k.ball(bio, 0.2, [0, 1.68, 0]).ring(s, 0.66, 0.06, [0, 0.98, 0], [Math.PI / 2, 0, 0])
+  },
+  marea_garras(k, s, alt) {
+    k.ball(flesh, [0.36, 0.2, 0.28], [0, 0.42, 0]).ball(dark, [0.3, 0.17, 0.3], [-0.08, 0.52, 0]).box(s, [0.26, 0.03, 0.12], [-0.08, 0.69, 0])
+    for (const z of [1, -1]) { for (const x of [-0.22, 0, 0.2]) k.rod(dark, [x, 0.42, z * 0.2], [x * 1.5, 0.55, z * 0.42], 0.045).rod(dark, [x * 1.5, 0.55, z * 0.42], [x * 1.9, 0, z * 0.5], 0.045, 0.012); k.rod(flesh, [0.25, 0.45, z * 0.18], [0.5, 0.62, z * 0.3], 0.06, 0.09).cone(pearl, 0.09, 0.32, [0.68, 0.7, z * 0.27], [0, 0, -1.2], 5).cone(pearl, 0.05, 0.24, [0.66, 0.57, z * 0.27], [0, 0, -1.7], 5).rod(dark, [0.25, 0.5, z * 0.08], [0.36, 0.7, z * 0.1], 0.02).ball(bio, 0.045, [0.36, 0.72, z * 0.1]) }
+    if (alt) k.ball(polyp, 0.22, [-0.15, 0.78, 0]).tube(polyp, [[-0.1, 0.9, 0], [0.1, 1.1, 0], [0.35, 1.02, 0]], 0.08, 0.06)
+    else for (const x of [-0.28, -0.1, 0.08]) k.cone(pearl, 0.04, 0.32, [x, 0.8, 0], [0, 0, 0.5], 5)
+  },
+  nacarados(k, s) {
+    k.lathe(pearl, [[0.66, 0], [0.7, 0.14], [0.56, 0.5], [0.3, 0.8], [0, 0.9]], [-0.08, 0.5, 0]); for (let i = 0; i < 3; i++) k.ring(i === 1 ? s : { c: '#c79fa4', metal: 0.3, rough: 0.3 }, 0.66 - i * 0.14, 0.04, [-0.08, 0.72 + i * 0.23, 0], [Math.PI / 2, 0, 0])
+    k.ball(flesh, [0.24, 0.2, 0.26], [0.5, 0.6, 0]); for (const z of [1, -1]) { k.ball(bio, 0.05, [0.7, 0.7, z * 0.1]); for (const x of [-0.35, 0.15]) k.rod(dark, [x, 0.55, z * 0.35], [x * 1.4, 0.02, z * 0.6], 0.12, 0.08); k.tube(flesh, [[0.4, 0.6, z * 0.35], [0.75, 0.85, z * 0.6], [0.95, 0.8, z * 0.42]], 0.1, 0.1); k.ball(pearl, [0.24, 0.15, 0.13], [1.05, 0.83, z * 0.36]).cone(pearl, 0.09, 0.36, [1.32, 0.9, z * 0.33], [0, 0, -1.4], 6).cone(pearl, 0.06, 0.28, [1.28, 0.74, z * 0.33], [0, 0, -1.8], 6) }
+  },
+  agujas(k, s) {
+    k.lathe(dark, [[0.42, 0], [0.3, 0.3], [0.24, 0.75], [0.12, 1.0]], [0, 0, 0]); for (let i = 0; i < 10; i++) { const a = i * 2.4, h = 0.6 + (i % 4) * 0.22; k.tube(polyp, [[0, 0.35 + i * 0.05, 0], [Math.cos(a) * 0.3, h, Math.sin(a) * 0.3], [Math.cos(a) * 0.42, h + 0.4, Math.sin(a) * 0.42]], 0.07, 0.025) }
+    k.rod(pearl, [0, 0.95, 0], [1.25, 1.2, 0], 0.09, 0.015, 6).ball(flesh, [0.2, 0.17, 0.17], [0.05, 1.0, 0]).ball(bio, 0.06, [0.2, 1.13, 0]).ring(s, 0.29, 0.05, [0, 0.5, 0], [Math.PI / 2, 0, 0])
+  },
+  rayas(k, s) {
+    const y = 1.45
+    k.plate(flesh, [[0.85, 0.12], [0.35, 0.45], [-0.2, 1.25], [-0.3, 0.45], [-0.55, 0.1], [-0.55, -0.1], [-0.3, -0.45], [-0.2, -1.25], [0.35, -0.45], [0.85, -0.12]], 0.08, [0, y, 0], [-Math.PI / 2, 0, 0.1]).ball(dark, [0.55, 0.2, 0.3], [0.1, y + 0.03, 0]).tube(dark, [[-0.45, y, 0], [-1.0, y + 0.12, 0.05], [-1.6, y + 0.4, 0]], 0.07, 0.01)
+    k.plate(s, [[0.3, 0.1], [-0.1, 0.62], [-0.18, 0.1], [-0.18, -0.1], [-0.1, -0.62], [0.3, -0.1]], 0.1, [0, y + 0.02, 0], [-Math.PI / 2, 0, 0.1]); for (const z of [0.22, -0.22]) k.ball(bio, 0.06, [0.52, y + 0.12, z]).tube(pearl, [[0.7, y, z * 0.6], [1.05, y - 0.1, z], [1.1, y - 0.3, z]], 0.06, 0.02)
+    k.rod({ c: '#bfeee4', rough: 0.3 }, [0, 0.05, 0], [0, y, 0], 0.03)
+  },
+  kelpo(k, s) {
+    for (const z of [1, -1]) for (const x of [-0.8, 0, 0.75]) leg(k, [x * 0.7, 0.75, z * 0.55], [x * 1.45, 0, z * 1.35], 0.12, flesh, dark, 0.35)
+    k.ball(dark, [1.05, 0.42, 0.75], [0, 0.78, 0]).lathe({ c: '#5a4b46', rough: 0.95 }, [[1.05, 0], [0.95, 0.5], [0.68, 1.2], [0.5, 1.9], [0.56, 2.05], [0.34, 1.95]], [-0.35, 0.95, 0], [0, 0, 0.12]).ball({ c: '#ff8a3c', rough: 0.6, glow: 2.4 }, [0.36, 0.12, 0.36], [-0.58, 2.9, 0])
+    for (let i = 0; i < 9; i++) { const a = i * 2.4; k.ball(i % 2 ? polyp : pearl, 0.15, [-0.4 + Math.cos(a) * 0.8, 1.2 + (i % 5) * 0.27, Math.sin(a) * (0.86 - (i % 5) * 0.08)]) }
+    k.ring(s, 0.92, 0.07, [-0.42, 1.55, 0], [Math.PI / 2, 0.12, 0]); for (const z of [1, -1]) { k.rod(flesh, [0.85, 0.85, z * 0.2], [1.1, 1.35, z * 0.26], 0.05).ball(bio, 0.1, [1.1, 1.4, z * 0.26]); k.tube(flesh, [[0.8, 0.75, z * 0.5], [1.35, 1.0, z * 0.85], [1.65, 0.9, z * 0.5]], 0.17, 0.15); k.ball(pearl, [0.38, 0.22, 0.18], [1.8, 0.92, z * 0.42]).cone(pearl, 0.13, 0.5, [2.2, 1.02, z * 0.38], [0, 0, -1.4], 6) }
+  },
+  antigua(k, s) {
+    k.ball(dark, [1.6, 1.15, 1.15], [-0.25, 1.75, 0]).ball(flesh, [1.0, 0.95, 1.0], [0.75, 1.75, 0]).ball({ c: '#0a2329', rough: 0.9 }, [0.42, 0.48, 0.72], [1.45, 1.5, 0])
+    for (let i = 0; i < 11; i++) { const z = (i - 5) * 0.135, d = Math.sqrt(Math.max(0, 1 - (z / 0.85) ** 2)); k.cone(pearl, 0.055, 0.42, [1.5 + d * 0.3, 1.88 + d * 0.06, z], [Math.PI, 0, 0.15], 5).cone(pearl, 0.055, 0.45, [1.5 + d * 0.3, 1.12, z], [0, 0, -0.1], 5) }
+    k.tube(flesh, [[0.6, 2.6, 0], [1.1, 3.5, 0], [2.0, 3.4, 0], [2.3, 2.85, 0]], 0.1, 0.03).ball(bio, 0.2, [2.32, 2.75, 0]); for (const z of [0.5, -0.5]) k.ball(bio, 0.13, [1.4, 2.25, z])
+    for (let i = 0; i < 8; i++) { const a = i * 0.785 + 0.3, r = 1.9 + (i % 3) * 0.12; k.tube(i % 2 ? dark : flesh, [[Math.cos(a) * 0.7 - 0.1, 1.0, Math.sin(a) * 0.7], [Math.cos(a) * 1.4, 0.75 + (i % 3) * 0.4, Math.sin(a) * 1.35], [Math.cos(a) * r, 0.1, Math.sin(a) * r * 0.95], [Math.cos(a + 0.35) * r, 0.12 + (i % 2) * 0.5, Math.sin(a + 0.35) * r]], 0.27, 0.05) }
+    for (let i = 0; i < 6; i++) k.plate(i % 2 ? s : polyp, [[-0.25, 0], [0.2, 0], [-0.35, 0.75 - Math.abs(i - 2) * 0.1]], 0.06, [0.55 - i * 0.4, 2.65 - Math.abs(i - 1.5) * 0.1, 0]); for (let i = 0; i < 10; i++) k.ball(bio, 0.06, [-1.2 + i * 0.22, 1.9 + (i % 3) * 0.16, (i % 2 ? 1 : -1) * 1.08])
+  },
+  /* ---------- Flota Varada ---------- */
+  almirante(k, s) {
+    const b = body(k, { h: 1.75, coat: navy, legs: linen, skirt: 0.5 }), [x, y] = b.head; face(k, b); k.plate(navy, [[-0.32, 0], [0.32, 0], [0.14, 0.24], [-0.14, 0.24]], 0.12, [x, y + 0.08, 0], [0, Math.PI / 2, 0]).box(brass, [0.02, 0.05, 0.55], [x + 0.07, y + 0.1, 0]).cone(s, 0.07, 0.32, [x, y + 0.4, 0.1])
+    arm(k, b, 1, [0.4, 1.0, 0.42], navy, brass); arm(k, b, -1, [0.42, 1.45, -0.32], navy, brass); k.rod(brass, [0.35, 1.45, -0.32], [0.95, 1.6, -0.36], 0.045, 0.065); blade(k, [0.4, 1.0, 0.42], [1.0, 0.55, 0.52], 0.05); k.plate(s, [[0, 0], [-0.55, -1.05], [-0.05, -1.1]], 0.04, [-0.12, b.sh[1], 0], [0, 0.3, 0]).box(brass, [0.03, 0.5, 0.05], [0.18, 1.1, 0.07])
+  },
+  contramaestre(k, s) {
+    const b = body(k, { h: 1.7, coat: linen, chest: navy, wide: 1.45 }); cap(k, b, s); k.ball(leather, [0.09, 0.12, 0.11], [b.head[0] + 0.07, b.head[1] - 0.1, 0]); arm(k, b, 1, [0.4, 0.95, 0.42], linen, iron); arm(k, b, -1, [0.15, 1.6, -0.5], linen, iron)
+    pole(k, [0.15, 1.2, -0.5], [0.15, 2.3, -0.5], 0.035); k.plate(steel, [[0, -0.12], [0.36, -0.26], [0.42, 0.26], [0, 0.12]], 0.05, [0.17, 2.15, -0.5]); k.rod(iron, [0.3, 0.95, 0.42], [0.85, 0.95, 0.42], 0.05, 0.12).ring(brass, 0.32, 0.03, [0, 1.05, 0], [1.2, 0, 0])
+  },
+  marineria(k, s, alt) {
+    const b = body(k, { h: 1.45, coat: navy, legs: linen, skirt: 0.05 }); cap(k, b, s); k.box(linen, [0.03, 0.17, 0.28], [b.sh[0] - 0.17, b.sh[1] - 0.08, 0]).box(leather, [0.14, 0.24, 0.26], [-0.2, 0.85, 0])
+    if (alt) { arm(k, b, -1, [0.2, 1.2, -0.28], navy); arm(k, b, 1, [0.42, 1.1, 0.02], navy); k.rod(red, [-0.55, 1.42, -0.24], [0.85, 1.42, -0.24], 0.12, 0.12, 10).cone(brass, 0.12, 0.3, [1.0, 1.42, -0.24], [0, 0, -Math.PI / 2]) } else { gun(k, b, steel, 0.75, 0.032, navy); blade(k, [1.05, b.sh[1] - 0.11, -0.1], [1.38, b.sh[1] - 0.11, -0.1], 0.03) }
+  },
+  abordaje(k, s) {
+    const b = body(k, { h: 1.55, coat: navy, chest: steel, wide: 1.25, step: 0.22, lean: 0.08 }), [x, y] = b.head; k.ball(steel, [0.17, 0.2, 0.17], [x, y, 0]).box(tar, [0.03, 0.04, 0.22], [x + 0.16, y + 0.03, 0]).plate(s, [[-0.2, 0.05], [0.16, 0.1], [0.05, 0.32], [-0.2, 0.26]], 0.04, [x, y + 0.08, 0])
+    arm(k, b, 1, [0.42, 1.0, 0.36], navy, steel); arm(k, b, -1, [0.18, 1.5, -0.42], navy, steel); k.rod(iron, [0.25, 1.0, 0.36], [0.8, 1.02, 0.36], 0.05, 0.12); pole(k, [0.18, 1.2, -0.42], [0.18, 2.0, -0.42]); k.plate(steel, [[0, -0.1], [0.28, -0.2], [0.33, 0.2], [0, 0.1]], 0.04, [0.2, 1.9, -0.42])
+  },
+  chalupa(k, s) {
+    for (const z of [1, -1]) for (const x of [0.4, -0.45]) leg(k, [x, 0.85, z * 0.3], [x * 1.7, 0, z * 0.72], 0.07, hull, iron, 0.3)
+    const d = ship(k, 1.75, 0.75, 0.5, 0.7, linen, red); k.box(s, [0.5, 0.06, 0.62], [-0.45, d + 0.06, 0]).rod(navy, [-0.4, d, 0], [-0.4, d + 0.45, 0], 0.15, 0.12).ball(skin, 0.1, [-0.38, d + 0.55, 0]).lathe(linen, [[0.12, 0], [0.15, 0.04], [0, 0.09]], [-0.38, d + 0.6, 0]); k.rod(iron, [0.2, d, 0], [0.2, d + 0.3, 0], 0.06)
+    for (let i = 0; i < 5; i++) { const a = i * 1.257; k.rod(steel, [0.05, d + 0.35 + Math.cos(a) * 0.07, Math.sin(a) * 0.07], [0.95, d + 0.38 + Math.cos(a) * 0.07, Math.sin(a) * 0.07], 0.025) } k.ring(brass, 0.1, 0.025, [0.8, d + 0.375, 0], [0, Math.PI / 2, 0])
+  },
+  corbeta(k, s, alt) {
+    for (const z of [1, -1]) for (const x of [-0.95, 0, 0.95]) leg(k, [x * 0.9, 1.5, z * 0.4], [x * 1.25, 0, z * 1.15], 0.13, hull, iron, 0.35)
+    const d = ship(k, 3.5, 1.2, 0.95, 1.2, hull, red); k.box(linen, [0.75, 0.6, 0.7], [-0.45, d + 0.3, 0]).box(lens, [0.03, 0.16, 0.56], [-0.06, d + 0.42, 0]).box(navy, [0.85, 0.07, 0.8], [-0.45, d + 0.62, 0]).rod(navy, [-1.05, d, 0], [-1.05, d + 1.05, 0], 0.17, 0.15).rod(s, [-1.05, d + 0.62, 0], [-1.05, d + 0.85, 0], 0.18, 0.175).rod(steel, [-0.5, d + 0.6, 0], [-0.5, d + 1.7, 0], 0.03).plate(s, [[0, 0], [-0.6, -0.1], [-0.6, -0.38], [0, -0.42]], 0.02, [-0.5, d + 1.68, 0]).lathe(brass, [[0.12, 0], [0.09, 0.08], [0.04, 0.16]], [1.35, d + 0.2, 0]).rod(wood, [1.35, d, 0], [1.35, d + 0.2, 0], 0.03)
+    if (alt) { turret(k, [0.55, d, 0], 0.28, hull, 3, 0.5); k.tube(iron, [[1.6, 1.7, 0.35], [1.9, 1.3, 0.5], [2.0, 0.9, 0.5]], 0.05, 0.05).ring(iron, 0.3, 0.07, [2.0, 0.62, 0.5]).rod(iron, [2.0, 1.0, 0.5], [2.0, 0.3, 0.5], 0.06) } else turret(k, [0.6, d, 0], 0.34, hull, 2, 0.8)
+  },
+  bombardera(k, s) {
+    for (const z of [1, -1]) for (const x of [-0.85, 0.85]) leg(k, [x * 0.8, 1.05, z * 0.55], [x * 1.3, 0, z * 1.2], 0.17, hull, iron, 0.3)
+    const d = ship(k, 3.1, 1.6, 0.8, 0.8, hull, red); k.lathe(iron, [[0.75, 0], [0.72, 0.18], [0.5, 0.22]], [0.1, d, 0]).rod(iron, [-0.15, d + 0.15, 0], [0.75, d + 1.5, 0], 0.42, 0.48, 16).ring(brass, 0.48, 0.07, [0.75, d + 1.5, 0], [0, Math.PI / 2, 0.98]).ball(tar, [0.38, 0.38, 0.38], [0.68, d + 1.4, 0]); for (const z of [1, -1]) k.box(hull, [0.75, 0.65, 0.14], [0.15, d + 0.4, z * 0.52]).box(s, [0.77, 0.17, 0.16], [0.15, d + 0.52, z * 0.52])
+    k.box(linen, [0.5, 0.45, 0.8], [-1.0, d + 0.22, 0]).box(lens, [0.03, 0.12, 0.6], [-0.74, d + 0.3, 0]); for (const z of [0.4, 0, -0.4]) k.ball(iron, 0.17, [1.05, d + 0.15, z])
+  },
+  acorazado(k, s) {
+    for (const z of [1, -1]) for (const x of [-1.5, -0.5, 0.5, 1.45]) leg(k, [x * 0.9, 1.6, z * 0.6], [x * 1.12, 0, z * 1.5], 0.18, hull, iron, 0.4)
+    const d = ship(k, 4.7, 1.7, 1.25, 1.2, hull, red); turret(k, [1.2, d, 0], 0.44, hull, 2, 0.85); turret(k, [0.3, d + 0.35, 0], 0.4, hull, 2, 0.75); k.lathe(hull, [[0.45, 0], [0.42, 0.36]], [0.3, d, 0])
+    k.box(hull, [0.95, 0.65, 1.05], [-0.65, d + 0.32, 0]).box(linen, [0.65, 0.5, 0.8], [-0.6, d + 0.88, 0]).box(lens, [0.03, 0.15, 0.7], [-0.26, d + 0.98, 0]).box(navy, [0.8, 0.07, 0.95], [-0.6, d + 1.15, 0]).rod(steel, [-0.65, d + 1.1, 0], [-0.65, d + 2.5, 0], 0.05, 0.03).rod(steel, [-0.65, d + 2.0, -0.4], [-0.65, d + 2.0, 0.4], 0.025).plate(s, [[0, 0], [-0.95, -0.12], [-0.95, -0.55], [0, -0.6]], 0.03, [-0.65, d + 2.48, 0]).ball(lamp, 0.1, [-0.25, d + 1.28, 0])
+    for (const x of [-1.3, -1.75]) k.rod(navy, [x, d, 0], [x, d + 1.25, 0], 0.22, 0.2).rod(s, [x, d + 0.75, 0], [x, d + 1.0, 0], 0.23, 0.225); for (const z of [1, -1]) { for (let i = 0; i < 6; i++) k.ball(lens, [0.06, 0.06, 0.02], [-1.3 + i * 0.45, 2.0, z * 0.84]); k.ring(iron, 0.17, 0.04, [1.75, 1.85, z * 0.42], [0, 0.5 * z, 0]) }
+  },
+}
+/** Modelos de reserva para facciones propias. */
+const GENERIC: Record<UnitDef['tag'], Sculpt> = {
+  lider(k, s) { const b = body(k, { h: 1.75, coat: s, skirt: 0.5 }); face(k, b); k.cone(brass, 0.14, 0.25, [b.head[0], b.head[1] + 0.2, 0]); arm(k, b, 1, [0.4, 1.0, 0.4], s, brass); arm(k, b, -1, [0.3, 1.5, -0.4], s, brass); blade(k, [0.3, 1.5, -0.4], [0.7, 2.3, -0.45]) },
+  infanteria(k, s, alt) { const b = body(k, { coat: { c: '#8b8f7a' } }); hardhat(k, b, s); gun(k, b, alt ? brass : steel, alt ? 0.8 : 0.5, alt ? 0.08 : 0.045, { c: '#8b8f7a' }) },
+  montada: SCULPTS.patinadoras, coloso: SCULPTS.corbeta,
+}
+const cache = new Map<string, THREE.BufferGeometry>()
+export const hasSculpt = (id: string) => id in SCULPTS
+export function modelFor(f: Faction, d: UnitDef, side: 0 | 1, alt: boolean, detail = 1): THREE.BufferGeometry {
+  const own = ['dique', 'sal', 'coro', 'flota'].includes(f.id) && hasSculpt(d.id)
+  const key = `${own ? d.id : `gen-${d.tag}`}|${side}|${alt}|${detail}`
+  let g = cache.get(key)
+  if (!g) {
+    const k = new Kit(detail)
+    ;(own ? SCULPTS[d.id] : GENERIC[d.tag])(k, { c: SIDE[side], rough: 0.6 }, alt)
+    cache.set(key, (g = k.build()))
+  }
+  return g
+}

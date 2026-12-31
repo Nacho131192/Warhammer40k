@@ -1,0 +1,37 @@
+/** Contrato entre la interfaz y el dibujo del tablero. Un renderizador 3D solo tiene que cumplir esto. */
+import type { GameEvent, GameState, Vec } from '../engine/types'
+import type { MoveField } from '../engine/movement'
+import type { Ghost } from '../app/session'
+
+export interface BoardScene {
+  state: GameState
+  selectedId: string | null; targetId: string | null; hoverId: string | null
+  /** Unidades que pueden actuar ahora (se resaltan). */
+  ready: Set<string>
+  targets: { id: string; label: string }[]
+  reach: { field: MoveField; walk: number; run: number } | null
+  ranges: number[]
+  ghost: Ghost | null
+  measure: { a: Vec; b: Vec } | null
+  motion: boolean
+}
+/** Márgenes en píxeles que ocupa la interfaz alrededor del tablero. */
+export interface Inset { top: number; bottom: number; left: number; right: number }
+export interface BoardRenderer {
+  readonly is3d: boolean
+  resize(w: number, h: number, dpr: number, inset: Inset): void
+  setScene(s: BoardScene): void
+  play(ev: GameEvent[], before: GameState, after: GameState): void
+  toBoard(px: number, py: number): Vec
+  toScreen(p: Vec): Vec
+  /** Unidad bajo el puntero según lo dibujado, o null para que decida la sesión. */
+  pick(px: number, py: number, slop?: number): string | null
+  scale(): number
+  pan(dx: number, dy: number): void
+  zoom(factor: number, px: number, py: number): void
+  /** Giro e inclinación en radianes. La vista 2D lo ignora. */
+  rotate(dx: number, dy: number): void
+  toggleTop(): void
+  fit(): void
+  destroy(): void
+}

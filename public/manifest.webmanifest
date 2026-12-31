@@ -1,0 +1,1 @@
+{ "name": "Bajamar", "short_name": "Bajamar", "lang": "es", "start_url": "./", "display": "fullscreen", "background_color": "#14303b", "theme_color": "#14303b", "icons": [{ "src": "./icono.svg", "sizes": "any", "type": "image/svg+xml" }] }

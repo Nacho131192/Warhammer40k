@@ -1,0 +1,252 @@
+import { useEffect, useRef, useState } from 'react'
+import type { ChargeEvent, Session, TargetInfo, VolleyEvent } from '../app/session'
+import { orderBlock, ordersFor, projectedScore, reserveBlock, MANDATE_CAP, RESERVE_FROM, RESERVE_LAST } from '../engine/game'
+import { ability, controller, defOf, effectsOf, factionOf, isBroken, isEngaged, onTable, tide, weaponOf } from '../engine/query'
+import type { LogEntry, PlayerId, Unit } from '../engine/types'
+import { PHASES, TIDE_NAME } from '../data/glossary'
+import { shootingVolley } from '../engine/combat'
+import { MANDATES } from '../data/orders'
+import type { BoardRenderer } from '../render/types'
+import { BoardCanvas } from './BoardCanvas'
+import { go, useMedia, useSession, useStore } from './hooks'
+import { Glyph, Icon, type IconName } from './icons'
+import { Abilities, Stats, WeaponTable } from './parts'
+import { TideTable } from './Setup'
+
+type Panel = 'registro' | 'marcador' | null
+export function Battle({ session }: { session: Session }) {
+  const s = useSession(session), wide = useMedia('(min-width: 1000px)'), api = useRef<BoardRenderer | null>(null)
+  const [panel, setPanel] = useState<Panel>(null), [unitOpen, setUnitOpen] = useState(false)
+  const top = useRef<HTMLElement>(null), dock = useRef<HTMLElement>(null), [inset, setInset] = useState({ top: 60, bottom: 120, left: 0, right: 0 })
+  const g = s.state, sel = s.selected, st = useStore()
+  useEffect(() => { session.start(); return () => session.stop() }, [session])
+  useEffect(() => { if (import.meta.env.DEV) (window as unknown as { __session: Session }).__session = session }, [session])
+  useEffect(() => {
+    // El tablero se encaja en el hueco libre. La barra inferior reserva una altura fija para no dar saltos.
+    const f = () => setInset({ top: (top.current?.offsetHeight ?? 0) + (wide ? 0 : 50), bottom: wide ? 96 : 150, left: wide ? 338 : 0, right: wide ? 62 : 0 })
+    const ro = new ResizeObserver(f); if (top.current) ro.observe(top.current); f(); return () => ro.disconnect()
+  }, [wide])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (/INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName) || e.ctrlKey && e.key !== 'z' || e.metaKey || e.altKey) return
+      const onBtn = (e.target as HTMLElement).tagName === 'BUTTON'
+      const k = e.key.toLowerCase()
+      if (k === 'escape') s.cancel()
+      else if (k === 'enter' && !onBtn) s.confirm()
+      else if (k === 'tab' && !onBtn && s.pending.length) { e.preventDefault(); s.cycle(e.shiftKey ? -1 : 1) }
+      else if (k === 'n') s.cycle()
+      else if (k === 'z') s.undo()
+      else if (k === 'm') toggleMeasure()
+      else if (k === 'h') s.hold()
+      else if (k === 'e') s.endPhase()
+      else if (k === 'f') api.current?.fit()
+      else if (k === 'v') api.current?.toggleTop()
+      else if (k === 'q' || k === 'r') api.current?.rotate(k === 'q' ? 0.26 : -0.26, 0)
+      else if (k === '+' || k === '-') api.current?.zoom(k === '+' ? 1.2 : 1 / 1.2, innerWidth / 2, innerHeight / 2)
+      else return
+    }
+    addEventListener('keydown', key); return () => removeEventListener('keydown', key)
+  }, [s])
+  const toggleMeasure = () => { s.measuring = !s.measuring; s.measure = null; s.select(s.selectedId) }
+  const info = s.targetInfo()
+  const showUnit = sel && (wide || unitOpen)
+  return (
+    <main className="battle" data-phase={g.phase}>
+      <BoardCanvas session={s} inset={inset} api={api} />
+      <header className="topbar" ref={top}>
+        <Score s={s} p={0} onOpen={() => setPanel(panel === 'marcador' ? null : 'marcador')} />
+        <div className="round">
+          <div className="round-line"><b>{g.phase === 'despliegue' ? 'Despliegue' : wide ? `Ronda ${Math.max(1, g.round)} de ${g.maxRounds}` : `Ronda ${Math.max(1, g.round)}/${g.maxRounds}`}</b>{g.round > 0 && <span className="tide" data-t={tide(g)}>{wide ? TIDE_NAME[tide(g)] : TIDE_NAME[tide(g)].replace('Marea ', '').replace(/^./, c => c.toUpperCase())}{g.round < g.maxRounds && g.scenario.tide[g.round] !== tide(g) && <> → {TIDE_NAME[g.scenario.tide[g.round]].replace('Marea ', '').toLowerCase()}</>}</span>}</div>
+          {g.phase !== 'despliegue' && <ol className="phases">{PHASES.map(p => <li key={p.id} aria-current={p.id === g.phase ? 'step' : undefined}>{p.name}</li>)}</ol>}
+        </div>
+        <Score s={s} p={1} onOpen={() => setPanel(panel === 'marcador' ? null : 'marcador')} />
+      </header>
+      <div className="tools">
+        <Tool icon="menu" label="Salir al menú. La partida se guarda" onClick={() => go('')} />
+        <Tool icon="regla" label="Medir (M)" on={s.measuring} onClick={toggleMeasure} />
+        <Tool icon="encajar" label="Ver todo el tablero (F)" onClick={() => api.current?.fit()} />
+        {st.settings.graphics !== 'carta' && <Tool icon="camara" label="Vista cenital (V)" onClick={() => api.current?.toggleTop()} />}
+        <Tool icon="registro" label="Registro de combate" on={panel === 'registro'} onClick={() => setPanel(panel === 'registro' ? null : 'registro')} />
+      </div>
+      <div className="left-col">
+      {wide && info && <ForecastBox s={s} info={info} />}
+      {wide && !showUnit && s.tray.length > 0 && <DiceTray key={g.logN} s={s} />}
+      {showUnit && <aside className="unit-panel" aria-label="Unidad seleccionada"><UnitPanel s={s} u={sel} onClose={() => (wide ? s.select(g.phase === 'despliegue' ? s.selectedId : null) : setUnitOpen(false))} /></aside>}
+      </div>
+      {panel && <aside className="side-panel" aria-label={panel === 'registro' ? 'Registro de combate' : 'Marcador'}><header><h2>{panel === 'registro' ? 'Registro' : 'Marcador'}</h2><button className="icon-btn" aria-label="Cerrar" onClick={() => setPanel(null)}><Icon n="cerrar" /></button></header>{panel === 'registro' ? <Log s={s} /> : <Scoreboard s={s} />}</aside>}
+      <section className="dock" ref={dock}>
+        {!wide && s.tray.length > 0 && !unitOpen && <DiceTray key={g.logN} s={s} />}
+        <Dock s={s} wide={wide} unitOpen={unitOpen} onUnit={() => setUnitOpen(!unitOpen)} />
+      </section>
+      <Notice s={s} />
+      {g.phase === 'fin' && <Result s={s} />}
+    </main>
+  )
+}
+const Tool = ({ icon, label, on, onClick }: { icon: IconName; label: string; on?: boolean; onClick: () => void }) => <button className="icon-btn" aria-label={label} title={label} aria-pressed={on} onClick={onClick}><Icon n={icon} /></button>
+
+function Score({ s, p, onOpen }: { s: Session; p: PlayerId; onOpen: () => void }) {
+  const g = s.state, pl = g.players[p], f = factionOf(g, p), on = g.active === p && g.phase !== 'fin'
+  return (
+    <button className={`score side-${p}`} data-active={on} onClick={onOpen} title="Ver marcador">
+      <Glyph g={f.glyph} s={30} />
+      <span className="score-name">{pl.name}<small>{on ? (pl.ai ? 'Pensando' : 'Le toca') : pl.ai ? 'IA' : 'Espera'}</small></span>
+      <span className="score-num"><b>{pl.vp}</b><small>PV</small></span>
+      <span className="score-num pm"><b>{pl.command}</b><small>PM</small></span>
+    </button>
+  )
+}
+function UnitPanel({ s, u, onClose }: { s: Session; u: Unit; onClose: () => void }) {
+  const g = s.state, d = defOf(g, u), counts: Record<string, number> = {}, fx = effectsOf(g, u)
+  for (const f of u.figures) for (const w of f.weapons) counts[w] = (counts[w] ?? 0) + 1
+  const hp = u.figures.reduce((n, f) => n + f.hp, 0), max = u.startCount * d.hp, broken = isBroken(g, u)
+  const state = [u.reserve && `En reserva: entra en las rondas ${RESERVE_FROM} y ${RESERVE_LAST}`, u.arrived && 'Recién llegada: no puede cargar', broken && 'Quebrada', onTable(u) && isEngaged(g, u) && 'Trabada', u.still && 'Quieta', u.ran && 'Ha corrido', u.retreated && 'Retirada', u.alert && 'En alerta', u.charged && 'Ha cargado'].filter(Boolean) as string[]
+  const mine = u.owner === g.active && s.myTurn && g.phase !== 'despliegue'
+  return (
+    <>
+      <header className={`side-${u.owner}`}><div><h2>{u.name}</h2><p>{factionOf(g, u.owner).name}</p></div><button className="icon-btn" aria-label="Cerrar ficha" onClick={onClose}><Icon n="cerrar" /></button></header>
+      <div className="unit-body">
+        <div className="bars">
+          <div><span>Aguante</span><b>{hp} de {max}</b><div className="meter hp"><i style={{ width: `${(hp / max) * 100}%` }} /></div></div>
+          <div><span>Presión</span><b>{u.pressure} de {d.temple}</b><div className="pips" data-broken={broken}>{Array.from({ length: d.temple }, (_, i) => <i key={i} data-on={i < u.pressure} />)}</div></div>
+        </div>
+        {state.length > 0 && <p className="state">{state.join(' · ')}</p>}
+        <Stats d={{ ...d, move: d.move + (fx.move ?? 0), armor: d.armor + (fx.armor ?? 0) }} />
+        {mine && <Orders s={s} u={u} />}
+        <WeaponTable list={Object.keys(counts).map(id => weaponOf(g, u.owner, id))} counts={counts} />
+        <Abilities d={d} />
+      </div>
+    </>
+  )
+}
+function Orders({ s, u }: { s: Session; u: Unit }) {
+  const g = s.state, list = ordersFor(g, u.owner).filter(o => o.phases.includes(g.phase))
+  return <div className="orders"><h3>Órdenes <span>{g.players[u.owner].command} PM</span></h3>{list.map(o => { const why = orderBlock(g, u, o); return <button key={o.id} disabled={!!why} onClick={() => s.act({ t: 'order', unit: u.id, order: o.id })}><b>{o.name}</b><i>{o.cost} PM</i><span>{why && u.orderId !== o.id ? why : u.orderId === o.id ? 'Activa esta ronda' : o.desc}</span></button> })}</div>
+}
+function Dock({ s, wide, unitOpen, onUnit }: { s: Session; wide: boolean; unitOpen: boolean; onUnit: () => void }) {
+  const g = s.state, u = s.acting, info = s.targetInfo(), left = s.pending.length
+  if (g.phase === 'fin') return null
+  const undo = s.humans > 0 && <button className="btn icon" disabled={!s.canUndo} onClick={() => s.undo()} title="Deshacer (Z). Posible mientras no se hayan tirado dados"><Icon n="deshacer" />{wide && 'Deshacer'}</button>
+  const chip = s.selected && !wide && <button className="unit-chip" aria-expanded={unitOpen} onClick={onUnit}><span className={`dot side-${s.selected.owner}`} />{s.selected.name}<Icon n="abajo" s={18} /></button>
+  if (!s.myTurn) return <div className="dock-bar"><p className="prompt">{s.humans === 0 ? 'Partida entre máquinas' : `${g.players[g.active].name} decide…`}</p>{chip}{undo}</div>
+  if (s.askEnd) return <div className="dock-bar ask" role="alertdialog" aria-label="Terminar fase"><p className="prompt"><Icon n="aviso" /> {left === 1 ? 'Queda 1 unidad' : `Quedan ${left} unidades`} sin actuar: {s.pending.slice(0, 3).map(x => x.name).join(', ')}{left > 3 ? '…' : '.'}</p><button className="btn" onClick={() => s.cancel()}>Seguir</button><button className="btn primary" onClick={() => s.endPhase(true)}>Terminar igualmente</button></div>
+  const forms = u && u.figures.length > 1 && (g.phase === 'maniobra' || g.phase === 'despliegue') && (
+    <div className="forms" role="radiogroup" aria-label="Formación">{(['grupo', 'linea', 'columna'] as const).map(f => <button key={f} role="radio" aria-checked={s.formation === f} title={`Formación en ${f === 'linea' ? 'línea' : f}`} aria-label={`Formación en ${f === 'linea' ? 'línea' : f}`} onClick={() => s.setFormation(f)}><Icon n={f} s={22} /></button>)}</div>)
+  const gh = s.ghost?.ok ? s.ghost : null
+  let text = '', go1: { label: string } | null = null
+  if (g.phase === 'despliegue') { text = u ? `Coloca ${u.name} en tu zona. ${left === 1 ? 'Es la última.' : `Faltan ${left}.`}` : ''; if (gh?.pinned) go1 = { label: 'Desplegar aquí' } }
+  else if (u?.reserve) { text = gh?.pinned ? `${u.name} entrará por aquí.` : `${u.name} está en reserva. Toca la franja marcada para que entre.${g.round === RESERVE_LAST ? ' Es su última ronda.' : ''}`; if (gh?.pinned) go1 = { label: 'Entrar aquí' } }
+  else if (!u) text = s.selected ? (s.selected.owner === g.active ? 'Esta unidad ya no puede actuar en esta fase.' : 'Unidad enemiga. Elige una de las tuyas para actuar.') : left === 1 ? 'Te toca. Te queda una unidad, marcada en dorado.' : `Te toca. Elige una de tus ${left} unidades marcadas en dorado.`
+  else if (g.phase === 'maniobra') { text = gh?.pinned ? `${gh.plan!.cost.toFixed(1)}″. ${gh.targets.length ? `Desde ahí verá a ${gh.targets.length} ${gh.targets.length === 1 ? 'objetivo' : 'objetivos'}.` : 'Desde ahí no tendrá objetivos.'}` : 'Toca un destino o arrastra la unidad. Línea continua, avanzar; discontinua, correr.'; if (gh?.pinned) go1 = { label: gh.plan!.runs ? 'Correr' : 'Avanzar' } }
+  else if (!info) text = g.focus ? 'Le quedan armas por disparar. Elige otro objetivo o termina.' : g.phase === 'fuego' ? 'Toca un enemigo señalado para ver la previsión.' : isEngaged(g, u) ? 'Toca al enemigo con el que está trabada.' : 'Toca un enemigo para cargar. El porcentaje es la opción de llegar.'
+  return (
+    <>
+      {!wide && info && u && <ForecastBox s={s} info={info} />}
+      {gh?.pinned && gh.warnings.length > 0 && <ul className="warnings">{gh.warnings.map(w => <li key={w}><Icon n="aviso" s={16} />{w}</li>)}</ul>}
+      <div className="dock-bar">
+        {chip}{text && <p className="prompt">{text}</p>}{forms}
+        {go1 && <button className="btn primary" onClick={() => s.confirm()}>{go1.label}</button>}
+        {info && <button className="btn primary" onClick={() => s.confirm()}>{info.kind === 'fuego' ? 'Disparar' : info.kind === 'carga' ? 'Cargar' : 'Luchar'}</button>}
+        {u && g.phase !== 'despliegue' && !go1 && !info && <button className="btn" onClick={() => s.hold()} title="H">{u.reserve ? 'Esperar' : g.phase === 'maniobra' ? 'Mantener' : g.focus ? 'Terminar' : 'Pasar unidad'}</button>}
+        {!u && g.phase !== 'despliegue' && <button className="btn primary" onClick={() => s.cycle()} title="N">Siguiente unidad</button>}
+        {undo}
+        {g.phase === 'despliegue' && u && <button className="btn" disabled={!!reserveBlock(g, u)} title={reserveBlock(g, u) ?? `Entra en la ronda ${RESERVE_FROM} o ${RESERVE_LAST}`} onClick={() => s.reserve()}>Reserva</button>}
+        {g.phase === 'despliegue' ? <button className="btn" onClick={() => s.act({ t: 'autoDeploy' })}>Colocar todo</button> : <button className="btn" onClick={() => s.endPhase()} title="E">Fin de fase</button>}
+      </div>
+    </>
+  )
+}
+const pct = (n: number) => `${Math.round(n * 100)} %`
+function ForecastBox({ s, info }: { s: Session; info: TargetInfo }) {
+  const { fc, unit: t } = info, single = t.figures.length === 1
+  const range = (f: typeof fc) => (f.killsLow === f.killsHigh ? `${f.killsLow}` : `de ${f.killsLow} a ${f.killsHigh}`)
+  return (
+    <div className="forecast">
+      <h3>Contra {t.name}</h3>
+      <div className="fc-nums">
+        {info.chance !== undefined && <p><b>{pct(info.chance)}</b>de llegar, a {info.need!.toFixed(1)}″</p>}
+        <p><b>{fc.dmg.toFixed(1)}</b>de daño medio</p>
+        {!single && <p><b>{range(fc)}</b>bajas probables</p>}
+        <p><b>{pct(fc.wipe)}</b>de destruirla</p>
+        {info.reply && <p><b>{info.reply.dmg.toFixed(1)}</b>de daño en respuesta</p>}
+      </div>
+      {info.kind === 'fuego' && <SplitFire s={s} t={t} />}
+      <ul>{info.volley.groups.map((g, i) => <li key={i}><b>{g.count}× {g.weapon.name}</b> {g.auto ? 'impacta siempre' : `impacta a ${g.need}+`}, penetra a {g.penNeed}+{g.notes.length > 0 && <span> ({g.notes.join(', ')})</span>}</li>)}</ul>
+      {ability(s.state, t, 'deflagra') && fc.wipe > 0.1 && <p className="fc-warn">Si cae, deflagra: d5 de daño a todo lo que haya a 6″.</p>}
+    </div>
+  )
+}
+/** Reparto de fuego: elige qué armas disparan ahora; el resto queda para otro objetivo. */
+function SplitFire({ s, t }: { s: Session; t: Unit }) {
+  const u = s.acting
+  if (!u) return null
+  const able = [...new Map(shootingVolley(s.state, u, t).groups.map(g => [g.weapon.id, g.weapon.name]))]
+  if (able.length < 2) return null
+  return <div className="split" role="group" aria-label="Armas que disparan">{able.map(([id, name]) => <button key={id} aria-pressed={!s.held.has(id)} onClick={() => s.toggleWeapon(id)}><Icon n={s.held.has(id) ? 'menos' : 'ok'} s={16} />{name}</button>)}</div>
+}
+function DiceTray({ s }: { s: Session }) {
+  const [open, setOpen] = useState(true), name = (id: string) => s.state.units.find(u => u.id === id)!
+  if (!open || (s.targetInfo() || s.ghost?.pinned || s.askEnd)) return null
+  return (
+    <div className="tray" role="status">
+      <button className="icon-btn" aria-label="Cerrar dados" onClick={() => setOpen(false)}><Icon n="cerrar" s={18} /></button>
+      {s.tray.map((e, i) => e.t === 'chargeRoll' ? <Charge key={i} e={e} title={`${name(e.unit).name} carga contra ${name(e.target).name}`} /> : <Volley key={i} e={e} a={name(e.unit)} t={name(e.target)} />)}
+    </div>
+  )
+}
+const Die = ({ v, ok, i, re }: { v: number; ok: boolean; i: number; re?: boolean }) => <i className="die" data-ok={ok} data-re={re} title={re ? 'Repetido' : undefined} style={{ animationDelay: `${Math.min(i * 18, 500)}ms` }}>{v}</i>
+const Charge = ({ e, title }: { e: ChargeEvent; title: string }) => <section><h3>{title}</h3><div className="dice-row"><span>Carga</span><div><Die v={e.roll} ok={e.ok} i={0} /></div><b>{e.total}″ de {e.need.toFixed(1)}″: {e.ok ? 'llega' : 'no llega'}</b></div></section>
+function Volley({ e, a, t }: { e: VolleyEvent; a: Unit; t: Unit }) {
+  const row = (list: { v: number; ok: boolean; reroll?: boolean }[]) => <div>{list.slice(0, 40).map((h, i) => <Die key={i} v={h.v} ok={h.ok} re={h.reroll} i={i} />)}{list.length > 40 && <em>y {list.length - 40} más</em>}</div>
+  return (
+    <section><h3><span className={`dot side-${a.owner}`} />{a.name} {e.kind === 'choque' ? 'golpea a' : e.kind === 'alerta' ? 'responde en alerta a' : 'dispara a'} {t.name}</h3>
+      {e.groups.map((g, i) => <div key={i} className="volley"><p>{g.count}× {g.weapon}</p>
+        {!g.auto && <div className="dice-row"><span>Impacto {g.need}+</span>{row(g.hits)}<b>{g.hits.filter(h => h.ok).length}</b></div>}
+        {g.pens.length > 0 && <div className="dice-row"><span>Penetra {g.penNeed}+</span>{row(g.pens)}<b>{g.pens.filter(h => h.ok).length}</b></div>}
+      </div>)}
+      <p className="outcome">{e.destroyed ? `${t.name} queda destruida.` : e.damage ? `${e.damage} de daño${e.kills ? `, ${e.kills} ${e.kills === 1 ? 'baja' : 'bajas'}` : ''}.` : 'Sin daño.'}</p>
+    </section>
+  )
+}
+function Log({ s }: { s: Session }) {
+  const end = useRef<HTMLDivElement>(null), log = s.state.log
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [log.length, s.state.logN])
+  const rounds: [number, LogEntry[]][] = []
+  for (const l of log) { if (rounds.at(-1)?.[0] !== l.round) rounds.push([l.round, []]); rounds.at(-1)![1].push(l) }
+  return <div className="log">{rounds.map(([r, ls]) => <section key={r}><h3>{r === 0 ? 'Despliegue' : `Ronda ${r}`}</h3>{ls.map(l => <p key={l.n} data-tone={l.tone}><span className={`dot ${l.player === null ? '' : `side-${l.player}`}`} />{l.text}</p>)}</section>)}<div ref={end} /></div>
+}
+function Scoreboard({ s }: { s: Session }) {
+  const g = s.state
+  return (
+    <div className="scoreboard">
+      <TideTable tide={g.scenario.tide} now={g.round} />
+      <h3>Fuentes</h3>
+      <ul>{g.fuentes.map(f => { const c = controller(g, f); return <li key={f.id}><span className={`dot ${c === null ? '' : `side-${c}`}`} />{f.name}<b>{f.value} PV</b><span>{c === null ? 'Sin dueño' : g.players[c].name}</span></li> })}</ul>
+      <p className="hint">{g.scenario.desc}</p>
+      {([0, 1] as const).map(p => <section key={p}><h3><span className={`dot side-${p}`} />{g.players[p].name}: {g.players[p].vp} PV</h3>
+        {g.round > 0 && g.phase !== 'fin' && <p>Si la ronda acabase ahora sumaría {projectedScore(g, p)} PV.</p>}
+        {g.players[p].mandates.map(m => { const d = MANDATES.find(x => x.id === m.id)!; return <p key={m.id}><b>{d.name}, {m.vp} de {MANDATE_CAP}.</b> {d.desc}</p> })}
+      </section>)}
+    </div>
+  )
+}
+function Notice({ s }: { s: Session }) {
+  const [shown, setShown] = useState<string | null>(null), n = s.notice
+  useEffect(() => { if (!n) return; setShown(n.text); const t = setTimeout(() => setShown(null), 2600); return () => clearTimeout(t) }, [n?.n])
+  return <div className="notice" role="alert" data-on={!!shown}>{shown}</div>
+}
+function Result({ s }: { s: Session }) {
+  const g = s.state, [hide, setHide] = useState(false), w = g.winner
+  if (hide) return <button className="btn primary result-back" onClick={() => setHide(false)}>Ver resultado</button>
+  const wiped = g.log.some(l => l.text.includes('aniquilado'))
+  return (
+    <div className="result" role="dialog" aria-modal="true" aria-label="Resultado">
+      <div className="result-card">
+        <h2>{w === 'empate' || w === null ? 'Tablas' : `Victoria de ${g.players[w].name}`}</h2>
+        <p>{wiped ? 'El rival se ha quedado sin unidades.' : w === 'empate' ? 'La marea no se decide por nadie.' : 'La marea vuelve, y encuentra dueño.'}</p>
+        <table><thead><tr><th />{Array.from({ length: g.maxRounds }, (_, i) => <th key={i}>R{i + 1}</th>)}<th>Total</th></tr></thead><tbody>{([0, 1] as const).map(p => <tr key={p}><th><span className={`dot side-${p}`} />{g.players[p].name}</th>{Array.from({ length: g.maxRounds }, (_, i) => <td key={i}>{g.players[p].vpByRound[i] ?? '–'}</td>)}<td><b>{g.players[p].vp}</b></td></tr>)}</tbody></table>
+        <div className="row-actions"><button className="btn" onClick={() => setHide(true)}>Ver el tablero</button><button className="btn" onClick={() => go('')}>Menú</button><button className="btn primary" onClick={() => go('jugar')}>Otra partida</button></div>
+      </div>
+    </div>
+  )
+}
