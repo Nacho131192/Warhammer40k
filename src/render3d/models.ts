@@ -1,6 +1,8 @@
 /** Miniaturas de Bajamar. Diseño original, construido por código. El frente mira a +X; medidas en pulgadas. */
 import type { Faction, UnitDef } from '../engine/types'
 import * as THREE from 'three'
+import { BONE } from './bones'
+import { buildSculpture, sculptureAt } from './sculpts'
 import { liveryMap } from './liveries'
 import { Kit, type Model, type P3, type Paint } from './kit'
 
@@ -20,7 +22,8 @@ function body(k: Kit, o: Body = {}) {
   const legs = o.legs ?? tar, coat = o.coat ?? oil, chest = o.chest ?? coat, hip = h * 0.46, sh = h * 0.78, T = sh - hip
   for (const z of [1, -1]) {
     const f = z * step, knee: P3 = [f * 0.7 + 0.07, h * 0.245, z * w * 0.6], ank: P3 = [f, 0.13, z * w * 0.65]
-    k.limb(0, hip, z * 0.55).muscle(legs, [0, hip, z * w * 0.5], knee, w * 0.5, w * 0.53, w * 0.36).muscle(legs, knee, ank, w * 0.37, w * 0.42, w * 0.27)
+    k.bone(z > 0 ? BONE.piernaI : BONE.piernaD, [0, hip, z * w * 0.5], knee).bend2(legs, [0, hip + 0.03, z * w * 0.48], knee, ank, [[0, w * 0.5], [0.14, w * 0.56], [0.4, w * 0.42], [0.5, w * 0.38], [0.62, w * 0.42], [0.85, w * 0.28], [1, w * 0.25]], 13)
+    k.bone(z > 0 ? BONE.piernaI : BONE.piernaD, [0, hip, z * w * 0.5], knee, 1)
     // Bota: caña, empeine, puntera y suela.
     k.loft(leather, [{ at: [f - 0.01, 0.05, z * w * 0.65], rx: w * 0.36, rz: w * 0.3 }, { at: [f, 0.13, z * w * 0.65], rx: w * 0.33, rz: w * 0.31 }, { at: [f, 0.27, z * w * 0.64], rx: w * 0.42, rz: w * 0.4 }, { at: [f, 0.29, z * w * 0.64], rx: w * 0.38, rz: w * 0.36 }], 0, 9, 10).ball(leather, [w * 0.72, 0.075, w * 0.3], [f + w * 0.24, 0.05, z * w * 0.65]).ball(leather, [w * 0.34, 0.056, w * 0.31], [f + w * 0.66, 0.048, z * w * 0.65]).plate({ c: '#1a1715', rough: 0.95 }, [[-w * 0.42, -w * 0.22], [-w * 0.46, 0], [-w * 0.42, w * 0.22], [w * 0.2, w * 0.3], [w * 0.75, w * 0.31], [w * 1.0, w * 0.16], [w * 1.0, -w * 0.16], [w * 0.75, -w * 0.31], [w * 0.2, -w * 0.3]], 0.03, [f, 0.016, z * w * 0.65], [-Math.PI / 2, 0, 0]).ring(iron, w * 0.36, 0.012, [f, 0.2, z * w * 0.645], [Math.PI / 2, 0, 0])
     // Rodillera: placa curva con cresta y correa.
@@ -44,38 +47,45 @@ function body(k: Kit, o: Body = {}) {
 type B = ReturnType<typeof body>
 function arm(k: Kit, b: B, side: 1 | -1, hand: P3, m: Paint, pad?: Paint) {
   const s: P3 = [b.sh[0], b.sh[1], side * b.w * 1.15], mid: P3 = [(s[0] + hand[0]) / 2 - 0.03, (s[1] + hand[1]) / 2 - 0.09, (s[2] + hand[2]) / 2 + side * 0.07]
-  k.ball(m, [b.w * 0.44, b.w * 0.4, b.w * 0.42], s).muscle(m, s, mid, b.w * 0.4, b.w * 0.42, b.w * 0.3).muscle(m, mid, hand, b.w * 0.31, b.w * 0.35, b.w * 0.23).ring(m, b.w * 0.27, 0.014, [(mid[0] + hand[0] * 3) / 4, (mid[1] + hand[1] * 3) / 4, (mid[2] + hand[2] * 3) / 4], [0, Math.PI / 2, Math.PI / 2]).rod(leather, [hand[0] - 0.05, hand[1] - 0.01, hand[2]], [hand[0] + 0.01, hand[1], hand[2]], b.w * 0.33, b.w * 0.3)
+  const grip = k.gripped
+  if (!grip) k.arms(side, s, mid).bone(side > 0 ? BONE.brazoI : BONE.brazoD, s, mid)
+  k.ball(m, [b.w * 0.42, b.w * 0.4, b.w * 0.42], s).bend2(m, s, mid, hand, [[0, b.w * 0.4], [0.18, b.w * 0.43], [0.42, b.w * 0.33], [0.52, b.w * 0.31], [0.66, b.w * 0.35], [0.9, b.w * 0.24], [1, b.w * 0.22]], 12)
+  if (pad) k.ball(pad, [b.w * 0.6, b.w * 0.42, b.w * 0.6], [s[0], s[1] + 0.03, s[2]]).ring(pad, b.w * 0.5, 0.016, [s[0], s[1] - 0.02, s[2]], [Math.PI / 2, 0, 0])
+  if (!grip) k.hold(side)
+  k.ring(m, b.w * 0.27, 0.014, [(mid[0] + hand[0] * 3) / 4, (mid[1] + hand[1] * 3) / 4, (mid[2] + hand[2] * 3) / 4], [0, Math.PI / 2, Math.PI / 2]).rod(leather, [hand[0] - 0.05, hand[1] - 0.01, hand[2]], [hand[0] + 0.01, hand[1], hand[2]], b.w * 0.3, b.w * 0.29)
   // Puño: palma, cuatro dedos cerrados y pulgar.
   const q = b.w * 0.26; k.box(leather, [q * 1.7, q * 2.1, q * 1.5], hand); for (let i = 0; i < 4; i++) k.rod(leather, [hand[0] + q * 0.75, hand[1] + q * (0.78 - i * 0.52), hand[2] - q * 0.7], [hand[0] + q * 0.95, hand[1] + q * (0.74 - i * 0.52), hand[2] + q * 0.6], q * 0.3, q * 0.27, 6)
   k.rod(leather, [hand[0] - q * 0.2, hand[1] + q * 0.9, hand[2] - side * q * 0.5], [hand[0] + q * 0.9, hand[1] + q * 1.15, hand[2] - side * q * 0.2], q * 0.34, q * 0.28, 6)
-  if (pad) k.ball(pad, [b.w * 0.6, b.w * 0.42, b.w * 0.6], [s[0], s[1] + 0.03, s[2]])
+  k.release()
 }
 /** Cabeza con cráneo, mandíbula, nariz, cejas, ojos, boca y orejas. */
 const lip: Paint = { c: '#7d4a3c', rough: 0.6 }, eyeW: Paint = { c: '#d8d2c6', rough: 0.3 }, iris0: Paint = { c: '#1b1512', rough: 0.15 }, hair: Paint = { c: '#33261d', rough: 0.9 }
 const face = (k: Kit, b: B, r = 0.125) => {
-  const [x, y, z] = b.head
+  const [x, y, z] = b.head; k.headBone([x - 0.02, y - 0.16, 0])
   k.loft(skin, [{ at: [x + r * 0.2, y - r * 1.12, z], rx: r * 0.36, rz: r * 0.34 }, { at: [x + r * 0.2, y - r * 0.98, z], rx: r * 0.62, rz: r * 0.54 }, { at: [x + r * 0.12, y - r * 0.6, z], rx: r * 0.8, rz: r * 0.74 }, { at: [x + r * 0.03, y - r * 0.1, z], rx: r * 0.94, rz: r * 0.86 }, { at: [x, y + r * 0.45, z], rx: r * 0.98, rz: r * 0.88 }, { at: [x - r * 0.05, y + r * 0.9, z], rx: r * 0.72, rz: r * 0.64 }, { at: [x - r * 0.06, y + r * 1.12, z], rx: r * 0.2, rz: r * 0.2 }], 0, 9, 16)
   k.loft(skin, [{ at: [x + r * 1.0, y - r * 0.36, z], rx: r * 0.2, rz: r * 0.17 }, { at: [x + r * 0.98, y - r * 0.2, z], rx: r * 0.14, rz: r * 0.11 }, { at: [x + r * 0.92, y + r * 0.14, z], rx: r * 0.08, rz: r * 0.07 }], 0, 9, 8)
   for (const s of [1, -1]) k.ball(eyeW, r * 0.13, [x + r * 0.8, y + r * 0.02, z + s * r * 0.34]).ball(iris0, r * 0.075, [x + r * 0.9, y + r * 0.02, z + s * r * 0.35]).ball(skin, [r * 0.17, r * 0.07, r * 0.2], [x + r * 0.83, y + r * 0.2, z + s * r * 0.34]).box(hair, [r * 0.08, r * 0.05, r * 0.3], [x + r * 0.95, y + r * 0.27, z + s * r * 0.34], [s * 0.15, 0, 0]).ball(skin, [r * 0.16, r * 0.24, r * 0.07], [x - r * 0.02, y - r * 0.02, z + s * r * 0.9])
   k.box(lip, [r * 0.06, r * 0.06, r * 0.42], [x + r * 0.86, y - r * 0.64, z]).loft(hair, [{ at: [x - r * 0.32, y - r * 0.6, z], rx: r * 0.55, rz: r * 0.68 }, { at: [x - r * 0.22, y + r * 0.1, z], rx: r * 0.86, rz: r * 0.92 }, { at: [x - r * 0.12, y + r * 0.75, z], rx: r * 0.84, rz: r * 0.8 }, { at: [x - r * 0.08, y + r * 1.18, z], rx: r * 0.2, rz: r * 0.2 }], 0.03, 11, 14)
 }
-function hardhat(k: Kit, b: B, m: Paint) { face(k, b); const [x, y] = b.head; k.lathe(m, [[0.21, 0], [0.155, 0.02], [0.14, 0.09], [0.07, 0.15], [0, 0.16]], [x, y + 0.03, 0]); k.box(m, [0.3, 0.03, 0.03], [x, y + 0.17, 0]); k.ball(lamp, 0.045, [x + 0.16, y + 0.1, 0]).ring(iron, 0.05, 0.018, [x + 0.16, y + 0.1, 0], [0, Math.PI / 2, 0]).box(iron, [0.1, 0.09, 0.13], [x + 0.1, y - 0.07, 0]); for (const z of [1, -1]) k.rod(iron, [x + 0.1, y - 0.08, z * 0.06], [x + 0.17, y - 0.12, z * 0.12], 0.035).ball(lens, 0.032, [x + 0.115, y + 0.015, z * 0.05]) }
+function hardhat(k: Kit, b: B, m: Paint) { face(k, b); const [x, y] = b.head; k.lathe(m, [[0.21, 0], [0.155, 0.02], [0.14, 0.09], [0.07, 0.15], [0, 0.16]], [x, y + 0.03, 0]); k.box(m, [0.3, 0.03, 0.03], [x, y + 0.17, 0]); k.ball(lamp, 0.045, [x + 0.16, y + 0.1, 0]).ring(iron, 0.05, 0.018, [x + 0.16, y + 0.1, 0], [0, Math.PI / 2, 0]).box(iron, [0.1, 0.09, 0.13], [x + 0.1, y - 0.07, 0]); for (const z of [1, -1]) k.rod(iron, [x + 0.1, y - 0.08, z * 0.06], [x + 0.17, y - 0.12, z * 0.12], 0.035).ball(lens, 0.032, [x + 0.115, y + 0.015, z * 0.05]) ; k.upper(b.h * 0.46) }
 function diver(k: Kit, b: B, m: Paint, r = 0.2) {
-  const [x, y] = b.head
+  const [x, y] = b.head; k.headBone([x - 0.02, y - 0.16, 0])
   k.ball(m, r, [x, y + 0.03, 0]).ring(m, r * 0.95, 0.035, [x, y - r * 0.6, 0], [Math.PI / 2, 0, 0])
   k.ring(brass, r * 0.5, 0.028, [x + r * 0.86, y + 0.04, 0], [0, Math.PI / 2, 0]).ball(lens, [0.03, r * 0.45, r * 0.45], [x + r * 0.85, y + 0.04, 0])
   for (const z of [1, -1]) k.ring(brass, r * 0.3, 0.02, [x + r * 0.2, y + 0.05, z * r * 0.93]).ball(lens, [r * 0.25, r * 0.25, 0.02], [x + r * 0.2, y + 0.05, z * r * 0.93])
+  k.upper(b.h * 0.46)
 }
 function hood(k: Kit, b: B, m: Paint) {
   face(k, b, 0.11); const [x, y] = b.head
   k.loft(m, [{ at: [x - 0.05, y - 0.24, 0], rx: 0.21, rz: 0.25 }, { at: [x - 0.05, y - 0.15, 0], rx: 0.17, rz: 0.2 }, { at: [x - 0.045, y - 0.05, 0], rx: 0.135, rz: 0.155 }], 0.09, 8, 20, true)
   k.loft(m, [{ at: [x - 0.075, y - 0.1, 0], rx: 0.13, rz: 0.158 }, { at: [x - 0.06, y + 0.03, 0], rx: 0.148, rz: 0.162 }, { at: [x - 0.05, y + 0.13, 0], rx: 0.15, rz: 0.142 }, { at: [x - 0.075, y + 0.2, 0], rx: 0.105, rz: 0.09 }, { at: [x - 0.13, y + 0.25, 0], rx: 0.03, rz: 0.025 }], 0.035, 7, 18, true).ring(m, 0.128, 0.022, [x + 0.045, y + 0.03, 0], [0, Math.PI / 2, 0])
   k.box(tar, [0.03, 0.05, 0.17], [x + 0.115, y + 0.012, 0]); for (const z of [1, -1]) k.ring(brass, 0.03, 0.009, [x + 0.132, y + 0.012, z * 0.043], [0, Math.PI / 2, 0]).ball(lens, 0.024, [x + 0.126, y + 0.012, z * 0.043])
+  k.upper(b.h * 0.46)
 }
-function cap(k: Kit, b: B, side: Paint) { face(k, b); const [x, y] = b.head; k.lathe(linen, [[0.13, 0], [0.18, 0.05], [0.17, 0.09], [0, 0.11]], [x, y + 0.08, 0]).ring(side, 0.13, 0.025, [x, y + 0.09, 0], [Math.PI / 2, 0, 0]) }
+function cap(k: Kit, b: B, side: Paint) { face(k, b); const [x, y] = b.head; k.lathe(linen, [[0.13, 0], [0.18, 0.05], [0.17, 0.09], [0, 0.11]], [x, y + 0.08, 0]).ring(side, 0.13, 0.025, [x, y + 0.09, 0], [Math.PI / 2, 0, 0]) ; k.upper(b.h * 0.46) }
 /** Arma larga en las dos manos, apuntando al frente. */
 function gun(k: Kit, b: B, m: Paint, len: number, r: number, sleeve: Paint, o: { drum?: Paint; mouth?: number; pad?: Paint; stock?: Paint } = {}) {
-  const y = b.sh[1] - 0.13, z = -0.1
+  const y = b.sh[1] - 0.13, z = -0.1; k.twoHands(b.sh)
   arm(k, b, -1, [0.16, y - 0.05, z], sleeve, o.pad); arm(k, b, 1, [0.36, y - 0.03, z + 0.05], sleeve, o.pad)
   k.box(o.stock ?? wood, [0.3, 0.1, 0.06], [0.02, y - 0.02, z]).box(iron, [0.26, 0.12, 0.09], [0.24, y, z]).rod(m, [0.3, y + 0.02, z], [0.3 + len, y + 0.02, z], r, o.mouth ?? r)
   if (o.drum) k.rod(o.drum, [0.24, y - 0.12, z - 0.07], [0.24, y - 0.12, z + 0.09], 0.09)
@@ -129,9 +139,9 @@ function ship(k: Kit, L: number, W: number, H: number, y: number, m: Paint, low:
 }
 function leg(k: Kit, hip: P3, foot: P3, r: number, m: Paint, joint: Paint, lift = 0.55) {
   const knee: P3 = [(hip[0] + foot[0] * 1.6) / 2.6, hip[1] + lift, hip[2] + (foot[2] - hip[2]) * 0.62], ank: P3 = [foot[0], 0.16, foot[2]], mid = (a: P3, b: P3, t: number): P3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
-  k.limb(hip[0], hip[1], (Math.round(hip[0] * 7) + (hip[2] > 0 ? 1 : 0)) % 2 ? 0.2 : -0.2)
+  k.bone(BONE.pata, hip, knee)
   k.rod(joint, hip, knee, r * 0.6, r * 0.7).rod(m, mid(hip, knee, 0.2), mid(hip, knee, 0.85), r * 1.05, r * 1.25, 6)
-  k.rod(joint, knee, ank, r * 0.62, r * 0.42).rod(m, mid(knee, ank, 0.12), mid(knee, ank, 0.66), r * 1.2, r * 0.78, 6)
+  k.bone(BONE.pata, hip, knee, 1).rod(joint, knee, ank, r * 0.62, r * 0.42).rod(m, mid(knee, ank, 0.12), mid(knee, ank, 0.66), r * 1.2, r * 0.78, 6)
   // Pistón hidráulico y articulaciones.
   const o = r * 1.15; k.rod(steel, [hip[0] + o, hip[1], hip[2]], [mid(knee, ank, 0.35)[0] + o, mid(knee, ank, 0.35)[1], mid(knee, ank, 0.35)[2]], r * 0.22).ball(joint, r * 1.3, knee).ball(joint, r * 1.25, hip).ring(brass, r * 1.05, r * 0.2, knee)
   k.lathe(joint, [[r * 2.1, 0], [r * 1.9, 0.07], [r * 0.9, 0.13], [r * 0.5, 0.22]], [foot[0], 0, foot[2]], [0, 0, 0], 1, 8)
@@ -145,7 +155,7 @@ function turret(k: Kit, at: P3, s: number, m: Paint, barrels: number, len: numbe
   k.lathe(iron, [[s * 1.15, 0], [s * 1.15, s * 0.12], [s, s * 0.16]], at); k.part(at)
   k.lathe(m, [[s * 1.02, s * 0.12], [s * 1.05, s * 0.4], [s * 0.82, s * 0.8], [0, s * 0.86]], at, [0, 0, 0], [1.2, 1, 1], 8)
   k.box(m, [s * 0.5, s * 0.62, s * 1.5], [at[0] + s * 0.86, at[1] + s * 0.46, at[2]], [0, 0, 0.18]).box(iron, [s * 0.9, s * 0.3, s * 0.8], [at[0] - s * 1.0, at[1] + s * 0.42, at[2]]).lathe(iron, [[s * 0.26, 0], [s * 0.26, s * 0.16], [0, s * 0.2]], [at[0] - s * 0.25, at[1] + s * 0.82, at[2] + s * 0.35]).box(lens, [0.03, s * 0.1, s * 0.3], [at[0] + s * 1.13, at[1] + s * 0.72, at[2]])
-  for (let i = 0; i < barrels; i++) { const z = at[2] + (i - (barrels - 1) / 2) * s * 0.62, y = at[1] + s * 0.46, x = at[0] + s; k.rod(steel, [x, y, z], [x + len, y + s * 0.1, z], s * 0.14, s * 0.12).rod(iron, [x, y, z], [x + len * 0.42, y + s * 0.04, z], s * 0.21, s * 0.19).rod(iron, [x + len * 0.86, y + s * 0.085, z], [x + len * 1.04, y + s * 0.105, z], s * 0.21) }
+  k.bone(BONE.retroceso, at); for (let i = 0; i < barrels; i++) { const z = at[2] + (i - (barrels - 1) / 2) * s * 0.62, y = at[1] + s * 0.46, x = at[0] + s; k.rod(steel, [x, y, z], [x + len, y + s * 0.1, z], s * 0.14, s * 0.12).rod(iron, [x, y, z], [x + len * 0.42, y + s * 0.04, z], s * 0.21, s * 0.19).rod(iron, [x + len * 0.86, y + s * 0.085, z], [x + len * 1.04, y + s * 0.105, z], s * 0.21) }
   k.end()
 }
 
@@ -158,8 +168,9 @@ const crewman = (k: Kit, side: Paint, wide = 1) => { const b = body(k, { coat: o
 // Orden del Faro: túnica larga, hombreras de cobre y un farol encendido por cabeza.
 const bone: Paint = { c: '#d3c8ae', rough: 0.7 }, copper: Paint = { c: '#4d8a78', metal: 0.75, rough: 0.5 }, cloak: Paint = { c: '#43324a', rough: 0.95 }, glassy: Paint = { c: '#ffd48a', rough: 0.15, glow: 2.6 }, crystal: Paint = { c: '#7fc9c4', metal: 0.15, rough: 0.08, glow: 0.35 }
 function lantern(k: Kit, b: B) {
-  const [x, y] = b.head; k.lathe(copper, [[0.13, -0.1], [0.17, -0.06], [0.17, 0]], [x, y, 0]).lathe(glassy, [[0.11, 0], [0.145, 0.12], [0.11, 0.26]], [x, y, 0]).lathe(copper, [[0.18, 0.25], [0.15, 0.3], [0.06, 0.4], [0.05, 0.46], [0, 0.47]], [x, y, 0]).ring(brass, 0.05, 0.014, [x, y + 0.5, 0])
+  const [x, y] = b.head; k.headBone([x - 0.02, y - 0.16, 0]); k.lathe(copper, [[0.13, -0.1], [0.17, -0.06], [0.17, 0]], [x, y, 0]).lathe(glassy, [[0.11, 0], [0.145, 0.12], [0.11, 0.26]], [x, y, 0]).lathe(copper, [[0.18, 0.25], [0.15, 0.3], [0.06, 0.4], [0.05, 0.46], [0, 0.47]], [x, y, 0]).ring(brass, 0.05, 0.014, [x, y + 0.5, 0])
   for (let i = 0; i < 6; i++) { const a = i * 1.047 + 0.52; k.rod(copper, [x + Math.cos(a) * 0.155, y - 0.01, Math.sin(a) * 0.155], [x + Math.cos(a) * 0.155, y + 0.26, Math.sin(a) * 0.155], 0.012, 0.012, 4) }
+  k.upper(b.h * 0.46)
 }
 function keeper(k: Kit, h: number, wide: number, side: Paint) {
   const b = body(k, { h, coat: bone, legs: tar, skirt: 0.55, wide, pack: false }); lantern(k, b)
@@ -198,10 +209,10 @@ const SCULPTS: Record<string, Sculpt> = {
   escuderos(k, s, alt) {
     const b = body(k, { h: 1.65, coat: tar, chest: iron, wide: 1.4 }); diver(k, b, iron, 0.17)
     arm(k, b, 1, [0.38, 0.95, 0.2], tar, steel)
-    k.box(steel, [0.09, 1.35, 0.8], [0.47, 0.82, 0.12]).box(s, [0.03, 0.28, 0.72], [0.53, 1.12, 0.12]).ring(brass, 0.15, 0.03, [0.54, 0.72, 0.12], [0, Math.PI / 2, 0])
+    k.hold(1).box(steel, [0.09, 1.35, 0.8], [0.47, 0.82, 0.12]).box(s, [0.03, 0.28, 0.72], [0.53, 1.12, 0.12]).ring(brass, 0.15, 0.03, [0.54, 0.72, 0.12], [0, Math.PI / 2, 0])
     for (const y of [0.25, 1.4]) k.box(iron, [0.12, 0.07, 0.84], [0.48, y, 0.12])
-    if (alt) { arm(k, b, -1, [0.15, 1.5, -0.42], tar, steel); k.rod(steel, [0.15, 1.2, -0.42], [0.15, 1.95, -0.42], 0.03).box(iron, [0.32, 0.18, 0.18], [0.17, 1.95, -0.42]) }
-    else { arm(k, b, -1, [0.3, 1.05, -0.38], tar, steel); for (const z of [-0.33, -0.43]) k.rod(iron, [0.2, 1.08, z], [0.85, 1.08, z], 0.045) }
+    k.release(); if (alt) { arm(k, b, -1, [0.15, 1.5, -0.42], tar, steel); k.hold(-1).rod(steel, [0.15, 1.2, -0.42], [0.15, 1.95, -0.42], 0.03).box(iron, [0.32, 0.18, 0.18], [0.17, 1.95, -0.42]) }
+    else { arm(k, b, -1, [0.3, 1.05, -0.38], tar, steel); k.hold(-1); for (const z of [-0.33, -0.43]) k.rod(iron, [0.2, 1.08, z], [0.85, 1.08, z], 0.045) }
   },
   buzos(k, s, alt) {
     const b = body(k, { h: 1.5, coat: { c: '#b9753c', rough: 0.75 }, legs: { c: '#a4642f', rough: 0.8 }, wide: 1.2 }); diver(k, b, brass, 0.21)
@@ -248,11 +259,11 @@ const SCULPTS: Record<string, Sculpt> = {
   },
   segadoras(k, s, alt) {
     const b = body(k, { h: 1.4, coat: linen, legs: linen, skirt: 0.2, step: 0.2, lean: 0.09 }); hood(k, b, rust); k.plate(s, [[0, 0], [-0.4, 0.1], [-0.32, -0.12]], 0.03, [-0.05, b.sh[1], 0.05])
-    if (alt) { arm(k, b, -1, [0.2, 1.3, -0.34], linen); arm(k, b, 1, [0.35, 0.85, 0.25], linen); pole(k, [-0.6, 1.2, -0.34], [0.85, 1.42, -0.34], 0.028); blade(k, [0.85, 1.42, -0.34], [1.2, 1.47, -0.34], 0.06); k.ball(rust, 0.13, [-0.26, 0.95, 0]) }
-    else { arm(k, b, -1, [0.32, 1.12, -0.32], linen); arm(k, b, 1, [0.25, 0.7, 0.34], linen); sickle(k, [0.48, 1.3, -0.32], 0.25, [0, 0, -0.5]); k.rod(rope, [0.25, 0.7, 0.34], [0.28, 0.42, 0.38], 0.015).ball(lens, 0.07, [0.28, 0.38, 0.38]) }
+    if (alt) { arm(k, b, -1, [0.2, 1.3, -0.34], linen); arm(k, b, 1, [0.35, 0.85, 0.25], linen); k.hold(-1); pole(k, [-0.6, 1.2, -0.34], [0.85, 1.42, -0.34], 0.028); blade(k, [0.85, 1.42, -0.34], [1.2, 1.47, -0.34], 0.06); k.release().ball(rust, 0.13, [-0.26, 0.95, 0]) }
+    else { arm(k, b, -1, [0.32, 1.12, -0.32], linen); arm(k, b, 1, [0.25, 0.7, 0.34], linen); k.hold(-1); sickle(k, [0.48, 1.3, -0.32], 0.25, [0, 0, -0.5]); k.hold(1).rod(rope, [0.25, 0.7, 0.34], [0.28, 0.42, 0.38], 0.015).ball(lens, 0.07, [0.28, 0.38, 0.38]) }
   },
   danzantes(k, s) {
-    const b = body(k, { h: 1.55, coat: rust, legs: linen, skirt: 0.7, step: 0.24, lean: 0.12 }); hood(k, b, linen); arm(k, b, 1, [0.4, 1.2, 0.3], rust, s); arm(k, b, -1, [0.05, 1.35, -0.42], rust, s)
+    const b = body(k, { h: 1.55, coat: rust, legs: linen, skirt: 0.7, step: 0.24, lean: 0.12 }); hood(k, b, linen); k.twoHands(b.sh); arm(k, b, 1, [0.4, 1.2, 0.3], rust, s); arm(k, b, -1, [0.05, 1.35, -0.42], rust, s)
     pole(k, [0.75, 1.0, 0.75], [-0.35, 1.55, -1.0], 0.03); sickle(k, [-0.1, 1.5, -0.95], 0.45, [Math.PI / 2, 0, 1.2])
   },
   tiradoras(k, s) {
@@ -262,7 +273,7 @@ const SCULPTS: Record<string, Sculpt> = {
     k.plate(wood, [[0.95, 0], [0.5, 0.2], [-0.7, 0.2], [-0.85, 0], [-0.7, -0.2], [0.5, -0.2]], 0.07, [0, 0.28, 0], [-Math.PI / 2, 0, 0]); for (const x of [0.6, -0.55]) k.plate(steel, [[-0.24, 0.2], [0.24, 0.2], [0.18, 0], [-0.2, 0]], 0.03, [x, 0.02, 0])
     sail(k, linen, 2.1, 0.95, [0.25, 0.35, 0], s)
     const b = body(k, { h: 1.35, coat: rust, legs: linen, step: 0.22, lean: 0.1 }); hood(k, b, rust); arm(k, b, 1, [0.25, 1.1, 0.12], rust)
-    if (alt) { arm(k, b, -1, [0.1, 1.3, -0.35], rust); pole(k, [-0.6, 1.2, -0.35], [0.9, 1.42, -0.35], 0.03); blade(k, [0.9, 1.42, -0.35], [1.25, 1.48, -0.35], 0.06) } else { arm(k, b, -1, [0.3, 1.0, -0.32], rust); k.rod(steel, [0.15, 1.02, -0.32], [0.95, 1.05, -0.32], 0.035) }
+    if (alt) { arm(k, b, -1, [0.1, 1.3, -0.35], rust); k.hold(-1); pole(k, [-0.6, 1.2, -0.35], [0.9, 1.42, -0.35], 0.03); blade(k, [0.9, 1.42, -0.35], [1.25, 1.48, -0.35], 0.06) } else { arm(k, b, -1, [0.3, 1.0, -0.32], rust); k.hold(-1).rod(steel, [0.15, 1.02, -0.32], [0.95, 1.05, -0.32], 0.035) }
   },
   cometas(k, s) {
     const y = 1.5
@@ -295,14 +306,14 @@ const SCULPTS: Record<string, Sculpt> = {
   },
   marea_garras(k, s, alt) {
     k.ball(flesh, [0.36, 0.2, 0.28], [0, 0.42, 0]).ball(dark, [0.3, 0.17, 0.3], [-0.08, 0.52, 0]).box(s, [0.26, 0.03, 0.12], [-0.08, 0.69, 0])
-    for (const z of [1, -1]) { for (const x of [-0.22, 0, 0.2]) k.rod(dark, [x, 0.42, z * 0.2], [x * 1.5, 0.55, z * 0.42], 0.045).rod(dark, [x * 1.5, 0.55, z * 0.42], [x * 1.9, 0, z * 0.5], 0.045, 0.012); k.rod(flesh, [0.25, 0.45, z * 0.18], [0.5, 0.62, z * 0.3], 0.06, 0.09).cone(pearl, 0.09, 0.32, [0.68, 0.7, z * 0.27], [0, 0, -1.2], 5).cone(pearl, 0.05, 0.24, [0.66, 0.57, z * 0.27], [0, 0, -1.7], 5).rod(dark, [0.25, 0.5, z * 0.08], [0.36, 0.7, z * 0.1], 0.02).ball(bio, 0.045, [0.36, 0.72, z * 0.1]) }
+    for (const z of [1, -1]) { for (const x of [-0.22, 0, 0.2]) k.bone(BONE.pata, [x, 0.42, z * 0.2], [x * 1.5, 0.55, z * 0.42]).rod(dark, [x, 0.42, z * 0.2], [x * 1.5, 0.55, z * 0.42], 0.045).rod(dark, [x * 1.5, 0.55, z * 0.42], [x * 1.9, 0, z * 0.5], 0.045, 0.012); k.bone(z > 0 ? BONE.brazoI : BONE.brazoD, [0.25, 0.45, z * 0.18], [0.5, 0.62, z * 0.3]).rod(flesh, [0.25, 0.45, z * 0.18], [0.5, 0.62, z * 0.3], 0.06, 0.09).cone(pearl, 0.09, 0.32, [0.68, 0.7, z * 0.27], [0, 0, -1.2], 5).cone(pearl, 0.05, 0.24, [0.66, 0.57, z * 0.27], [0, 0, -1.7], 5).still().rod(dark, [0.25, 0.5, z * 0.08], [0.36, 0.7, z * 0.1], 0.02).ball(bio, 0.045, [0.36, 0.72, z * 0.1]) }
     if (alt) k.ball(polyp, 0.22, [-0.15, 0.78, 0]).tube(polyp, [[-0.1, 0.9, 0], [0.1, 1.1, 0], [0.35, 1.02, 0]], 0.08, 0.06)
     else for (const x of [-0.28, -0.1, 0.08]) k.cone(pearl, 0.04, 0.32, [x, 0.8, 0], [0, 0, 0.5], 5)
   },
   nacarados(k, s) {
     barnacles(k, [-0.12, 0.62, 0], [0.62, 0.74, 0.62], 20, 0.06, 2)
     k.lathe(pearl, [[0.66, 0], [0.7, 0.14], [0.56, 0.5], [0.3, 0.8], [0, 0.9]], [-0.08, 0.5, 0]); for (let i = 0; i < 3; i++) k.ring(i === 1 ? s : { c: '#c79fa4', metal: 0.3, rough: 0.3 }, 0.66 - i * 0.14, 0.04, [-0.08, 0.72 + i * 0.23, 0], [Math.PI / 2, 0, 0])
-    k.ball(flesh, [0.24, 0.2, 0.26], [0.5, 0.6, 0]); for (const z of [1, -1]) { k.ball(bio, 0.05, [0.7, 0.7, z * 0.1]); for (const x of [-0.35, 0.15]) k.rod(dark, [x, 0.55, z * 0.35], [x * 1.4, 0.02, z * 0.6], 0.12, 0.08); k.tentacle(flesh, [[0.4, 0.6, z * 0.35], [0.75, 0.85, z * 0.6], [0.95, 0.8, z * 0.42]], 0.1, 0.1); k.ball(pearl, [0.24, 0.15, 0.13], [1.05, 0.83, z * 0.36]).cone(pearl, 0.09, 0.36, [1.32, 0.9, z * 0.33], [0, 0, -1.4], 6).cone(pearl, 0.06, 0.28, [1.28, 0.74, z * 0.33], [0, 0, -1.8], 6) }
+    k.ball(flesh, [0.24, 0.2, 0.26], [0.5, 0.6, 0]); for (const z of [1, -1]) { k.ball(bio, 0.05, [0.7, 0.7, z * 0.1]); for (const x of [-0.35, 0.15]) k.bone(BONE.pata, [x, 0.55, z * 0.35], [x * 1.2, 0.3, z * 0.5]).rod(dark, [x, 0.55, z * 0.35], [x * 1.4, 0.02, z * 0.6], 0.12, 0.08); k.bone(z > 0 ? BONE.brazoI : BONE.brazoD, [0.4, 0.6, z * 0.35], [0.75, 0.85, z * 0.6]).tentacle(flesh, [[0.4, 0.6, z * 0.35], [0.75, 0.85, z * 0.6], [0.95, 0.8, z * 0.42]], 0.1, 0.1); k.ball(pearl, [0.24, 0.15, 0.13], [1.05, 0.83, z * 0.36]).cone(pearl, 0.09, 0.36, [1.32, 0.9, z * 0.33], [0, 0, -1.4], 6).cone(pearl, 0.06, 0.28, [1.28, 0.74, z * 0.33], [0, 0, -1.8], 6) }
   },
   agujas(k, s) {
     barnacles(k, [0, 0.35, 0], [0.38, 0.4, 0.38], 14, 0.05, 3); k.flutter(0.18, 0.4, -1.1)
@@ -311,9 +322,9 @@ const SCULPTS: Record<string, Sculpt> = {
   },
   rayas(k, s) {
     const y = 1.45
-    k.plate(flesh, [[0.85, 0.12], [0.35, 0.45], [-0.2, 1.25], [-0.3, 0.45], [-0.55, 0.1], [-0.55, -0.1], [-0.3, -0.45], [-0.2, -1.25], [0.35, -0.45], [0.85, -0.12]], 0.08, [0, y, 0], [-Math.PI / 2, 0, 0.1]).ball(dark, [0.55, 0.2, 0.3], [0.1, y + 0.03, 0]).tentacle(dark, [[-0.45, y, 0], [-1.0, y + 0.12, 0.05], [-1.6, y + 0.4, 0]], 0.07, 0.01)
+    k.bone(BONE.ala, [0, y, 0]).plate(flesh, [[0.85, 0.12], [0.35, 0.45], [-0.2, 1.25], [-0.3, 0.45], [-0.55, 0.1], [-0.55, -0.1], [-0.3, -0.45], [-0.2, -1.25], [0.35, -0.45], [0.85, -0.12]], 0.08, [0, y, 0], [-Math.PI / 2, 0, 0.1]).ball(dark, [0.55, 0.2, 0.3], [0.1, y + 0.03, 0]).tentacle(dark, [[-0.45, y, 0], [-1.0, y + 0.12, 0.05], [-1.6, y + 0.4, 0]], 0.07, 0.01)
     k.plate(s, [[0.3, 0.1], [-0.1, 0.62], [-0.18, 0.1], [-0.18, -0.1], [-0.1, -0.62], [0.3, -0.1]], 0.1, [0, y + 0.02, 0], [-Math.PI / 2, 0, 0.1]); for (const z of [0.22, -0.22]) k.ball(bio, 0.06, [0.52, y + 0.12, z]).tube(pearl, [[0.7, y, z * 0.6], [1.05, y - 0.1, z], [1.1, y - 0.3, z]], 0.06, 0.02)
-    k.rod({ c: '#bfeee4', rough: 0.3 }, [0, 0.05, 0], [0, y, 0], 0.03)
+    k.still().rod({ c: '#bfeee4', rough: 0.3 }, [0, 0.05, 0], [0, y, 0], 0.03)
   },
   kelpo(k, s) {
     barnacles(k, [-0.4, 1.35, 0], [0.98, 0.9, 0.98], 44, 0.1)
@@ -341,11 +352,11 @@ const SCULPTS: Record<string, Sculpt> = {
   },
   marineria(k, s, alt) {
     const b = body(k, { h: 1.45, coat: navy, legs: linen, skirt: 0.05 }); cap(k, b, s); k.box(linen, [0.03, 0.17, 0.28], [b.sh[0] - 0.17, b.sh[1] - 0.08, 0]).box(leather, [0.14, 0.24, 0.26], [-0.2, 0.85, 0])
-    if (alt) { arm(k, b, -1, [0.2, 1.2, -0.28], navy); arm(k, b, 1, [0.42, 1.1, 0.02], navy); k.rod(red, [-0.55, 1.42, -0.24], [0.85, 1.42, -0.24], 0.12, 0.12, 10).cone(brass, 0.12, 0.3, [1.0, 1.42, -0.24], [0, 0, -Math.PI / 2]) } else { gun(k, b, steel, 0.75, 0.032, navy); blade(k, [1.05, b.sh[1] - 0.11, -0.1], [1.38, b.sh[1] - 0.11, -0.1], 0.03) }
+    if (alt) { k.twoHands(b.sh); arm(k, b, -1, [0.2, 1.2, -0.28], navy); arm(k, b, 1, [0.42, 1.1, 0.02], navy); k.rod(red, [-0.55, 1.42, -0.24], [0.85, 1.42, -0.24], 0.12, 0.12, 10).cone(brass, 0.12, 0.3, [1.0, 1.42, -0.24], [0, 0, -Math.PI / 2]) } else { gun(k, b, steel, 0.75, 0.032, navy); blade(k, [1.05, b.sh[1] - 0.11, -0.1], [1.38, b.sh[1] - 0.11, -0.1], 0.03) }
   },
   abordaje(k, s) {
     const b = body(k, { h: 1.55, coat: navy, chest: steel, wide: 1.25, step: 0.22, lean: 0.08 }), [x, y] = b.head; k.ball(steel, [0.17, 0.2, 0.17], [x, y, 0]).box(tar, [0.03, 0.04, 0.22], [x + 0.16, y + 0.03, 0]).plate(s, [[-0.2, 0.05], [0.16, 0.1], [0.05, 0.32], [-0.2, 0.26]], 0.04, [x, y + 0.08, 0])
-    arm(k, b, 1, [0.42, 1.0, 0.36], navy, steel); arm(k, b, -1, [0.18, 1.5, -0.42], navy, steel); k.rod(iron, [0.25, 1.0, 0.36], [0.8, 1.02, 0.36], 0.05, 0.12); pole(k, [0.18, 1.2, -0.42], [0.18, 2.0, -0.42]); k.plate(steel, [[0, -0.1], [0.28, -0.2], [0.33, 0.2], [0, 0.1]], 0.04, [0.2, 1.9, -0.42])
+    arm(k, b, 1, [0.42, 1.0, 0.36], navy, steel); arm(k, b, -1, [0.18, 1.5, -0.42], navy, steel); k.hold(1).rod(iron, [0.25, 1.0, 0.36], [0.8, 1.02, 0.36], 0.05, 0.12); k.release().hold(-1); pole(k, [0.18, 1.2, -0.42], [0.18, 2.0, -0.42]); k.plate(steel, [[0, -0.1], [0.28, -0.2], [0.33, 0.2], [0, 0.1]], 0.04, [0.2, 1.9, -0.42])
   },
   chalupa(k, s) {
     for (const z of [1, -1]) for (const x of [0.4, -0.45]) leg(k, [x, 0.85, z * 0.3], [x * 1.7, 0, z * 0.72], 0.07, hull, iron, 0.3)
@@ -380,10 +391,10 @@ const SCULPTS: Record<string, Sculpt> = {
   vigilantes(k, s, alt) {
     const b = keeper(k, 1.7, 1.1, s)
     if (alt) { gun(k, b, copper, 0.55, 0.06, bone, { pad: copper, stock: iron }); const y = b.sh[1] - 0.11; k.ring(brass, 0.24, 0.035, [1.0, y, -0.1], [0, Math.PI / 2, 0]).ball(crystal, [0.05, 0.22, 0.22], [1.0, y, -0.1]).ring(brass, 0.15, 0.025, [0.75, y, -0.1], [0, Math.PI / 2, 0]) }
-    else { arm(k, b, 1, [0.36, 1.05, 0.34], bone, copper); arm(k, b, -1, [0.42, 1.18, -0.3], bone, copper); pole(k, [0.36, 0.03, 0.34], [0.36, 2.1, 0.34], 0.032, copper); k.ring(copper, 0.11, 0.025, [0.36, 2.2, 0.34]); k.box(copper, [0.26, 0.24, 0.2], [0.56, 1.2, -0.3]).ring(brass, 0.11, 0.03, [0.7, 1.2, -0.3], [0, Math.PI / 2, 0]).ball(glassy, [0.03, 0.09, 0.09], [0.7, 1.2, -0.3]) }
+    else { arm(k, b, 1, [0.36, 1.05, 0.34], bone, copper); arm(k, b, -1, [0.42, 1.18, -0.3], bone, copper); k.hold(1); pole(k, [0.36, 0.03, 0.34], [0.36, 2.1, 0.34], 0.032, copper); k.ring(copper, 0.11, 0.025, [0.36, 2.2, 0.34]); k.release().hold(-1).box(copper, [0.26, 0.24, 0.2], [0.56, 1.2, -0.3]).ring(brass, 0.11, 0.03, [0.7, 1.2, -0.3], [0, Math.PI / 2, 0]).ball(glassy, [0.03, 0.09, 0.09], [0.7, 1.2, -0.3]) }
   },
   alabarderos(k, s) {
-    const b = keeper(k, 1.85, 1.35, s); arm(k, b, 1, [0.5, 1.25, 0.12], bone, copper); arm(k, b, -1, [0.3, 0.95, -0.34], bone, copper); k.ball(copper, [0.24, 0.17, 0.24], [b.sh[0], b.sh[1] + 0.05, 0.3]).ball(copper, [0.24, 0.17, 0.24], [b.sh[0], b.sh[1] + 0.05, -0.3])
+    const b = keeper(k, 1.85, 1.35, s); k.twoHands(b.sh); arm(k, b, 1, [0.5, 1.25, 0.12], bone, copper); arm(k, b, -1, [0.3, 0.95, -0.34], bone, copper); k.ball(copper, [0.24, 0.17, 0.24], [b.sh[0], b.sh[1] + 0.05, 0.3]).ball(copper, [0.24, 0.17, 0.24], [b.sh[0], b.sh[1] + 0.05, -0.3])
     k.rod(copper, [-0.05, 0.35, -0.72], [0.85, 2.0, 0.55], 0.035); k.plate(crystal, [[0, -0.12], [0.38, 0.05], [0.44, 0.5], [0.12, 0.62], [0, 0.3]], 0.045, [0.8, 1.88, 0.5], [0.5, -0.75, -0.2]); k.cone(crystal, 0.06, 0.5, [0.97, 2.22, 0.72], [0.6, 0, -0.4], 5)
   },
   atalayas(k, s) {
@@ -394,7 +405,7 @@ const SCULPTS: Record<string, Sculpt> = {
     for (const z of [1, -1]) leg(k, [0, 1.35, z * 0.2], [z * 0.32, 0, z * 0.42], 0.06, copper, iron, 0.02)
     const top = new Array(3).fill(0); top.forEach((_, i) => k.lathe(cloak, [[0.42 - i * 0.05, 0], [0.24, 0.5]], [-0.05 - i * 0.06, 1.15 + i * 0.12, 0], [0, 0, 0.1 * i]))
     k.lathe(bone, [[0.22, 0], [0.25, 0.25], [0.29, 0.5], [0.14, 0.66]], [0, 1.45, 0], [0, 0, 0], [0.8, 1, 1.1]); const b: B = { sh: [0.03, 2.02, 0], w: 0.22, head: [0.05, 2.26, 0], h: 1.6 }; lantern(k, b); arm(k, b, 1, [0.5, 1.7, 0.3], bone, copper); arm(k, b, -1, [0.45, 1.75, -0.34], bone, copper)
-    k.rod(copper, [-0.4, 1.5, 0.3], [1.15, 1.92, 0.3], 0.03).tube(copper, [[1.15, 1.92, 0.3], [1.35, 1.95, 0.3], [1.38, 1.75, 0.3], [1.22, 1.68, 0.3]], 0.035, 0.01); k.box(copper, [0.26, 0.22, 0.2], [0.58, 1.77, -0.34]).ball(glassy, [0.03, 0.08, 0.08], [0.72, 1.77, -0.34]); k.plate(s, [[0, 0], [-0.5, -0.9], [-0.1, -0.95]], 0.03, [-0.2, 2.0, 0])
+    k.hold(1).rod(copper, [-0.4, 1.5, 0.3], [1.15, 1.92, 0.3], 0.03).tube(copper, [[1.15, 1.92, 0.3], [1.35, 1.95, 0.3], [1.38, 1.75, 0.3], [1.22, 1.68, 0.3]], 0.035, 0.01); k.release().hold(-1).box(copper, [0.26, 0.22, 0.2], [0.58, 1.77, -0.34]).ball(glassy, [0.03, 0.08, 0.08], [0.72, 1.77, -0.34]); k.release().plate(s, [[0, 0], [-0.5, -0.9], [-0.1, -0.95]], 0.03, [-0.2, 2.0, 0])
   },
   campanario(k, s) {
     for (const x of [1, -1]) for (const z of [1, -1]) leg(k, [x * 0.5, 1.5, z * 0.5], [x * 1.15, 0, z * 1.1], 0.14, copper, iron, 0.35)
@@ -425,7 +436,7 @@ const SCULPTS: Record<string, Sculpt> = {
     else { gun(k, b, china, 0.8, 0.034, plum, { stock: china }); k.rod(brass, [0.25, y + 0.1, -0.1], [0.62, y + 0.1, -0.1], 0.035).ball(iris, [0.02, 0.035, 0.035], [0.63, y + 0.1, -0.1]).box(brass, [0.12, 0.05, 0.1], [0.75, y + 0.05, -0.1]) }
   },
   jaloneros(k, s) {
-    const b = surveyor(k, 1.45, s, 0.2); arm(k, b, 1, [0.36, 1.1, 0.34], plum); arm(k, b, -1, [0.34, 0.98, -0.28], plum, china); for (let i = 0; i < 6; i++) k.rod(i % 2 ? s : china, [0.36, i * 0.37, 0.34], [0.36, (i + 1) * 0.37, 0.34], 0.032); k.cone(brass, 0.05, 0.18, [0.36, 2.3, 0.34]); k.rod(china, [0.2, 1.0, -0.28], [0.75, 1.02, -0.28], 0.05).ring(brass, 0.12, 0.05, [0.36, 0.88, -0.28]); k.plate({ c: '#6d6f63', rough: 0.95 }, [[0, 0.05], [-0.1, -0.95], [0.16, -1.0], [0.2, 0]], 0.42, [-0.2, 1.2, 0])
+    const b = surveyor(k, 1.45, s, 0.2); arm(k, b, 1, [0.36, 1.1, 0.34], plum); arm(k, b, -1, [0.34, 0.98, -0.28], plum, china); k.hold(1); for (let i = 0; i < 6; i++) k.rod(i % 2 ? s : china, [0.36, i * 0.37, 0.34], [0.36, (i + 1) * 0.37, 0.34], 0.032); k.cone(brass, 0.05, 0.18, [0.36, 2.3, 0.34]); k.release().hold(-1).rod(china, [0.2, 1.0, -0.28], [0.75, 1.02, -0.28], 0.05).ring(brass, 0.12, 0.05, [0.36, 0.88, -0.28]); k.release().plate({ c: '#6d6f63', rough: 0.95 }, [[0, 0.05], [-0.1, -0.95], [0.16, -1.0], [0.2, 0]], 0.42, [-0.2, 1.2, 0])
   },
   plomadas(k, s) {
     for (let i = 0; i < 3; i++) { const a = i * 2.094 + 0.5; k.rod(china, [0.2, 1.0, 0], [0.2 + Math.cos(a) * 0.62, 0.03, Math.sin(a) * 0.62], 0.05, 0.03).ball(brass, 0.055, [0.2 + Math.cos(a) * 0.62, 0.04, Math.sin(a) * 0.62]) } k.rod(rope, [0.2, 0.95, 0], [0.2, 0.42, 0], 0.012).cone(brass, 0.09, 0.24, [0.2, 0.32, 0], [Math.PI, 0, 0])
@@ -463,8 +474,10 @@ const OWN = ['dique', 'sal', 'coro', 'flota', 'faro', 'meridiano']
 export const hasSculpt = (id: string) => id in SCULPTS
 export function modelFor(f: Faction, d: UnitDef, side: 0 | 1, alt: boolean, lod: Lod = 0, livery?: string, pose = 0): Model {
   const own = OWN.includes(f.id) && hasSculpt(d.id)
-  const key = `${own ? d.id : `gen-${d.tag}`}|${side}|${alt}|${lod}|${own ? livery ?? '' : ''}|${pose}`
+  const art = own ? sculptureAt(d.id, lod) : null
+  const key = `${art ? `b${art.lod}` : ''}${own ? d.id : `gen-${d.tag}`}|${side}|${alt}|${lod}|${own ? livery ?? '' : ''}|${art ? 0 : pose}`
   let g = cache.get(key)
+  if (!g && art) cache.set(key, (g = buildSculpture(art.s, art.lod, SIDE[side], alt, liveryMap(f.id, livery))))
   if (!g) {
     const k = new Kit({ ...LODS[lod], livery: own ? liveryMap(f.id, livery) : undefined, pose })
     ;(own ? SCULPTS[d.id] : GENERIC[d.tag])(k, { c: SIDE[side], rough: 0.55 }, alt)

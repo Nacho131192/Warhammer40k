@@ -28,6 +28,8 @@ La interfaz habla con el tablero mediante `BoardRenderer` (`src/render/types.ts`
 - `src/render3d/`: Three.js, en un paquete aparte que solo se descarga si se usa.
   - `kit.ts`: piezas con aristas achaflanadas y material PBR único (color, metal, rugosidad, emisión y desgaste por vértice).
   - `models.ts`: 48 miniaturas en cuatro niveles de detalle, con torretas articuladas. `liveries.ts`: esquemas de color.
+  - `sculpts.ts`: carga las 24 esculturas de Blender (líderes y colosos) de `sculpts/`. Si una no llega, se usa la versión hecha por código.
+  - `bones.ts` y `actions.ts`: esqueleto en la GPU y gesto que hace cada unidad con cada arma.
   - `terrain.ts`: suelo húmedo, canales y escenografía. Las alturas son solo visuales.
   - `fx.ts`: ceniza, humo, ondas, columnas de energía, dados, oclusión ambiental y etalonaje.
   - `table.ts`: mesa de guerra, objetos de campaña, faroles, cielo y horizonte. Usa seis texturas WebP (80 KB) generadas desde `arte/mesa.tx.js`.
@@ -60,7 +62,19 @@ La resolución interna baja sola hasta el 55 % si caen los fotogramas y se recup
 
 ## Movimiento de las miniaturas
 
-Cada vértice lleva un hueso (`rig`: pivote, vaivén de tela y giro) y cada instancia, la intensidad del paso (`iAnim`). Todo se calcula en la GPU, también en las sombras. La infantería tiene hasta tres poses según la calidad.
+Cada vértice lleva su hueso y dos articulaciones (`rigA`, `rigB`: cadera y rodilla, hombro y codo) con un peso que dobla la piel poco a poco. Cada instancia lleva `iAnim`: paso, fase, acción y avance de 0 a 1. Los ángulos se calculan en el sombreador de vértices (`bones.ts`), también en las sombras. Lo que empuña una mano usa el hueso de su antebrazo.
+
+Hay trece acciones: disparo, cañonazo, chorro, lanzamiento, tajo, barrido, estocada, mordisco, embestida, pisotón, orden (definida, aún sin usar), impacto y caída. `TIMING` fija su duración y el momento del golpe; las chispas, los dados y las bajas esperan a ese momento. `actions.ts` elige el gesto. Nada de esto influye en las reglas.
+
+## Esculturas de Blender
+
+El código fuente está en `arte/blender/`: `taller.py` (arcilla con campos de distancia y OpenVDB, piezas biseladas, exportador), `humano.py` (anatomía), `lideres.py` y `colosos.py`. Para rehacer una o varias:
+
+```
+EXPORTAR=1 bash arte/blender/ver.sh <carpeta de vistas previas> capataz,grua almirante
+```
+
+Los argumentos separados por espacios se procesan en paralelo. Cada unidad produce `<id>.bin` (tres niveles, para la mesa) y `<id>.hd.bin` (escaparate). Es un formato propio: gzip con cabecera JSON y vértices de 12 bytes, con oclusión ambiental y desgaste horneados. `tests/sculpts.test.ts` comprueba geometría, huesos, peso y número de triángulos.
 
 ## Campo de visión
 

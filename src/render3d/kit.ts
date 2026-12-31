@@ -1,5 +1,6 @@
 /** Caja de piezas para modelar por código. Color y material PBR por vértice; torretas como partes articuladas. */
 import * as THREE from 'three'
+import { BONE, BONES, type BoneId } from './bones'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 export interface Paint { c: string; metal?: number; rough?: number; glow?: number }
@@ -34,18 +35,27 @@ export class Kit {
   private main: THREE.BufferGeometry[] = []
   private aims: { parts: THREE.BufferGeometry[]; pivot: P3 }[] = []
   private cur = this.main
-  /** Movimiento de las piezas siguientes: pivote (x, y), vaivén de tela y giro de extremidad. */
-  private rig = { x: 0, y: 0, amp: 0, sway: 0, top: 0, len: 1 }
+  /** Hueso de las piezas siguientes. `w` es el peso fijo; con `free` se calcula por distancia (telas y tentáculos). */
+  private rig: { id: BoneId; a: P3; b: P3; w: number; free?: { sway: number; from: P3 | number; len: number } } = { id: 0, a: [0, 0, 0], b: [0, 0, 0], w: 0 }
+  private hipY = 0.7
   private detail: number; private min: number; private livery: Record<string, string>
   readonly pose: number
   constructor(o: KitOptions = {}) { this.pose = o.pose ?? 0; this.detail = o.detail ?? 1; this.min = o.min ?? 0; this.livery = o.livery ?? {} }
-  /** Extremidad que oscila desde la cadera o el hombro al andar. El signo alterna los pasos. */
-  limb(x: number, y: number, amp: number) { this.rig = { x, y, amp, sway: 0, top: 0, len: 1 }; return this }
-  /** Tronco y todo lo que carga: respira y gira un poco con cada paso. */
-  upper(y: number) { this.rig = { x: 0, y, amp: 0, sway: 0, top: 0, len: 1 }; return this }
-  /** Tela o tentáculo sujeto en `top` y libre a `len` de distancia (negativo: libre por arriba). */
-  flutter(sway: number, top: number, len: number) { this.rig = { ...this.rig, sway, top, len }; return this }
-  still() { this.rig = { x: 0, y: 0, amp: 0, sway: 0, top: 0, len: 1 }; return this }
+  bone(id: BoneId, a: P3, b: P3 = [0, 0, 0], w = 0) { this.rig = { id, a, b, w }; return this }
+  /** Tronco y lo que carga. */
+  upper(y: number) { this.hipY = y; return this.bone(BONE.torso, [0, y, 0]) }
+  headBone(neck: P3) { return this.bone(BONE.cabeza, neck) }
+  /** Arma a dos manos: brazos y arma giran juntos sobre los hombros. */
+  twoHands(shoulder: P3) { return this.bone(BONE.arma, shoulder, [0, this.hipY, 0]) }
+  /** Lo que lleva una mano sigue al antebrazo de ese lado. */
+  private hands: Partial<Record<1 | -1, { a: P3; b: P3 }>> = {}
+  arms(side: 1 | -1, shoulder: P3, elbow: P3) { this.hands[side] = { a: shoulder, b: elbow }; return this }
+  hold(side: 1 | -1) { const h = this.hands[side]; return h && this.rig.id !== BONE.arma ? this.bone(side > 0 ? BONE.brazoI : BONE.brazoD, h.a, h.b, 1) : this }
+  release() { return this.rig.id === BONE.arma ? this : this.upper(this.hipY) }
+  get gripped() { return this.rig.id === BONE.arma }
+  /** Tela sujeta en `top` y libre a `len` (negativo: libre por arriba). Sobre un tronco se mueve con él. */
+  flutter(sway: number, top: number, len: number) { const on = this.rig.id !== 0; this.rig = { id: on ? BONE.tela : BONE.vela, a: [0, top, 0], b: [0, this.hipY, 0], w: 0, free: { sway, from: top, len } }; return this }
+  still() { return this.bone(BONE.fijo, [0, 0, 0]) }
   private seg(n: number) { return Math.max(4, Math.round(n * this.detail)) }
   /** Desde aquí y hasta `end`, las piezas forman una parte que gira sobre `pivot` para apuntar. */
   part(pivot: P3) { this.still(); this.aims.push({ parts: [], pivot }); this.cur = this.aims[this.aims.length - 1].parts; return this }
@@ -64,9 +74,13 @@ export class Kit {
     for (let i = 0; i < n; i++) { col.set([c.r, c.g, c.b], i * 3); pbr.set([m.metal ?? 0, m.rough ?? 0.75, m.glow ?? 0, e ? e.getX(i) : 0], i * 4) }
     for (const k of Object.keys(q.attributes)) if (k !== 'position' && k !== 'normal') q.deleteAttribute(k)
     q.setAttribute('color', new THREE.BufferAttribute(col, 3)); q.setAttribute('pbr', new THREE.BufferAttribute(pbr, 4))
-    const r = this.rig, bones = new Float32Array(n * 4), P = q.attributes.position
-    for (let i = 0; i < n; i++) bones.set([r.x, r.y, r.sway ? r.sway * Math.max(0, Math.min(1, (r.top - P.getY(i)) / r.len)) : 0, r.amp], i * 4)
-    q.setAttribute('rig', new THREE.BufferAttribute(bones, 4))
+    const r = this.rig, P = q.attributes.position, ra = new Float32Array(n * 4), rb = new Float32Array(n * 4), own = g.userData.weights as Float32Array | undefined
+    for (let i = 0; i < n; i++) {
+      let w = own ? own[i] : r.w
+      if (r.free) { const f = r.free; w = f.sway * Math.max(0, Math.min(1, typeof f.from === 'number' ? (f.from - P.getY(i)) / f.len : Math.hypot(P.getX(i) - f.from[0], P.getY(i) - f.from[1], P.getZ(i) - f.from[2]) / f.len)) }
+      ra.set([...r.a, r.id], i * 4); rb.set([...r.b, w], i * 4)
+    }
+    q.setAttribute('rigA', new THREE.BufferAttribute(ra, 4)); q.setAttribute('rigB', new THREE.BufferAttribute(rb, 4))
     this.cur.push(q)
     return this
   }
@@ -84,6 +98,24 @@ export class Kit {
   muscle(m: Paint, a: P3, b: P3, ra: number, rm: number, rb: number, sides = 10) {
     const A = v(a), B = v(b), d = B.clone().sub(A), L = d.length() || 1e-3, q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()), R = [[0, -0.06], [ra * 0.8, -0.03], [ra, 0.06], [(ra + rm) / 2 + rm * 0.06, 0.24], [rm, 0.42], [(rm + rb) / 2, 0.7], [rb, 0.94], [rb * 0.8, 1.03], [0, 1.05]]
     return this.put(new THREE.LatheGeometry(R.map(([r, t]) => new THREE.Vector2(r, t * L)), this.seg(sides)), m, new THREE.Matrix4().compose(A, q, new THREE.Vector3(1, 1, 1)))
+  }
+  /** Brazo o pierna de una sola piel, de `a` a `c` pasando por la articulación `b`. El peso cambia poco a poco para que doble como carne. */
+  bend2(m: Paint, a: P3, b: P3, c: P3, radii: [number, number][], sides = 12) {
+    const A = v(a), B = v(b), C = v(c), L1 = A.distanceTo(B), L2 = B.distanceTo(C), L = L1 + L2, soft = Math.min(L1, L2) * 0.3, n = this.seg(sides), rows = this.seg(20), pos: number[] = [], idx: number[] = [], ws: number[] = [], up = new THREE.Vector3(0, 0, 1)
+    const at = (d: number) => { if (d < L1 - soft) return A.clone().lerp(B, d / L1); if (d > L1 + soft) return B.clone().lerp(C, (d - L1) / L2); const t = (d - L1 + soft) / (2 * soft), p = A.clone().lerp(B, 1 - soft / L1), q = B.clone().lerp(C, soft / L2); return p.multiplyScalar((1 - t) ** 2).addScaledVector(B, 2 * t * (1 - t)).addScaledVector(q, t * t) }
+    const rad = (t: number) => { let i = 1; while (i < radii.length - 1 && radii[i][0] < t) i++; const [t0, r0] = radii[i - 1], [t1, r1] = radii[i], k = Math.max(0, Math.min(1, (t - t0) / (t1 - t0))), s = k * k * (3 - 2 * k); return r0 + (r1 - r0) * s }
+    for (let j = 0; j <= rows; j++) {
+      const t = j / rows, d = t * L, p = at(d), T = at(Math.min(L, d + 0.01)).sub(at(Math.max(0, d - 0.01))).normalize(), X = new THREE.Vector3().crossVectors(up, T).normalize(), Z = new THREE.Vector3().crossVectors(T, X), r = rad(t), k = Math.max(0, Math.min(1, (d - L1 + soft) / (2 * soft)))
+      for (let i = 0; i <= n; i++) { const q = (i / n) * Math.PI * 2; pos.push(p.x + (X.x * Math.cos(q) + Z.x * Math.sin(q)) * r, p.y + (X.y * Math.cos(q) + Z.y * Math.sin(q)) * r, p.z + (X.z * Math.cos(q) + Z.z * Math.sin(q)) * r); ws.push(k * k * (3 - 2 * k)) }
+    }
+    for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) { const p = j * (n + 1) + i, q = p + n + 1; idx.push(p, p + 1, q, p + 1, q + 1, q) }
+    for (const [j, flip] of [[0, false], [rows, true]] as const) { const e = pos.length / 3, p = j ? C : A; pos.push(p.x, p.y, p.z); ws.push(j ? 1 : 0); for (let i = 0; i < n; i++) { const o = j * (n + 1) + i; if (flip) idx.push(o, o + 1, e); else idx.push(o + 1, o, e) } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals()
+    // La orientación depende del sentido del miembro: se corrige mirando hacia fuera.
+    const N = g.attributes.normal, mid = at(L * 0.25), i0 = Math.round(rows * 0.25) * (n + 1), out = new THREE.Vector3(pos[i0 * 3], pos[i0 * 3 + 1], pos[i0 * 3 + 2]).sub(mid)
+    if (out.x * N.getX(i0) + out.y * N.getY(i0) + out.z * N.getZ(i0) < 0) { for (let i = 0; i < idx.length; i += 3) [idx[i], idx[i + 1]] = [idx[i + 1], idx[i]]; g.setIndex(idx); g.computeVertexNormals() }
+    g.userData.weights = new Float32Array(idx.map(i => ws[i]))
+    return this.put(g, m, new THREE.Matrix4())
   }
   /** Superficie que une secciones elípticas horizontales. `fold` añade pliegues de tela que crecen hacia la primera sección. */
   loft(m: Paint, secs: { at: P3; rx: number; rz: number }[], fold = 0, waves = 9, sides = 16, open = false) {
@@ -136,7 +168,7 @@ export class Kit {
     return g
   }
   /** Funde todo en una sola geometría (escenografía). */
-  build(): THREE.BufferGeometry { const g = this.fuse([...this.main, ...this.aims.flatMap(a => a.parts)]); g.deleteAttribute('rig'); return g }
+  build(): THREE.BufferGeometry { const g = this.fuse([...this.main, ...this.aims.flatMap(a => a.parts)]); g.deleteAttribute('rigA'); g.deleteAttribute('rigB'); return g }
   model(): Model {
     const body = this.fuse(this.main), aims = this.aims.filter(a => a.parts.length).map(a => { const geo = this.fuse(a.parts); geo.translate(-a.pivot[0], -a.pivot[1], -a.pivot[2]); geo.computeBoundingBox(); return { geo, pivot: a.pivot } })
     return { body, aims, height: Math.max(body.boundingBox!.max.y, ...aims.map(a => a.geo.boundingBox!.max.y + a.pivot[1])), triangles: [body, ...aims.map(a => a.geo)].reduce((n, g) => n + g.attributes.position.count / 3, 0) }
@@ -151,18 +183,9 @@ float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
 vec3 bumpN(vec3 n, vec3 pos, float h, float k){ vec3 dx = dFdx(pos), dy = dFdy(pos); vec3 r1 = cross(dy, n), r2 = cross(n, dx); float d = dot(dx, r1); vec3 g = sign(d) * (dFdx(h) * r1 + dFdy(h) * r2); return normalize(abs(d) * n - k * g + 1e-9 * n); }
 `
 /** Material único de los modelos. Con `fine` añade suciedad, desgaste de aristas, microrrelieve y contraluz. */
-/** Huesos en el vértice: pasos, respiración, giro del tronco y telas. `iAnim` lleva la intensidad del paso y un desfase por figura. */
-const BONES = `attribute vec4 rig; attribute vec2 iAnim; uniform float uT;
-float rigA(){ return rig.w * iAnim.x * sin(uT * 10.5 + iAnim.y); }
-float rigT(){ return step(.01, rig.y) * step(abs(rig.w), .0001) * iAnim.x * .11 * sin(uT * 10.5 + iAnim.y); }
-vec3 bend(vec3 p, float free){ float a = rigA(), c = cos(a), s = sin(a); vec2 q = p.xy - rig.xy * free; p.xy = vec2(c * q.x - s * q.y, s * q.x + c * q.y) + rig.xy * free; float t = rigT(), ct = cos(t), st = sin(t); p.xz = vec2(ct * p.x - st * p.z, st * p.x + ct * p.z); return p; }
-vec3 boned(vec3 p){ float y0 = p.y; p = bend(p, 1.); float walk = iAnim.x, ph = iAnim.y; p.y += max(0., cos(uT * 10.5 + ph) * sign(rig.w)) * abs(rig.w) * .28 * walk * step(.01, rig.y);
-  p.y += step(.01, rig.y) * step(abs(rig.w), .0001) * max(0., y0 - rig.y) * .014 * sin(uT * 1.9 + ph);
-  p.z += rig.z * (sin(uT * 2.3 + y0 * 2.4 + ph) * .055 + sin(uT * 5.1 + y0 * 4. + ph) * .018 * (1. + walk * 2.)); p.x += rig.z * (sin(uT * 1.7 + y0 * 1.6 + ph) * .04 - walk * .13); return p; }
-`
 export function kitDepth(time: { value: number }) {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
-  m.onBeforeCompile = sh => { sh.uniforms.uT = time; sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${BONES}`).replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = boned(transformed);') }
+  m.onBeforeCompile = sh => { sh.uniforms.uT = time; sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${BONES}`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 nn = vec3(0., 1., 0.); boned(transformed, nn, 0.);') }
   return m
 }
 export function kitMaterial(opts: THREE.MeshStandardMaterialParameters = {}, fine = true, micro = false, time: { value: number } = { value: 0 }): THREE.MeshStandardMaterial {
@@ -170,7 +193,7 @@ export function kitMaterial(opts: THREE.MeshStandardMaterialParameters = {}, fin
   m.customProgramCacheKey = () => `kit-${fine}-${micro}`
   m.onBeforeCompile = sh => {
     sh.uniforms.uT = time
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 pbr;\nvarying vec4 vPbr; varying vec3 vObj;\n${BONES}`).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = bend(objectNormal, 0.);').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPbr = pbr; vObj = position; transformed = boned(transformed);')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 pbr;\nvarying vec4 vPbr; varying vec3 vObj;\n${BONES}`).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 pn = objectNormal; boned(pn, objectNormal, 1.);').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPbr = pbr; vObj = position; vec3 n0 = vec3(0.); boned(transformed, n0, 0.);')
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vPbr; varying vec3 vObj; float kGrime = .5; float kWear = 0.; float kBump = .5;\n${fine ? NOISE : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${fine ? `
         kGrime = n3(vObj * 3.1) * .6 + n3(vObj * 11.) * .4;
