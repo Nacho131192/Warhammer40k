@@ -1,15 +1,16 @@
 /** Sesión de partida: une el motor con la interfaz. Selección, vista previa, deshacer, IA y guardado. */
 import { chooseAction } from '../engine/ai'
-import { forecast, meleeVolley, shootingVolley, type Forecast, type Volley } from '../engine/combat'
+import { forecast, meanDamage, meleeVolley, shootingVolley, type Forecast, type Volley } from '../engine/combat'
 import { actors, applyAction, canAct, chargeChance, chargeNeed, chargeTargets, planArrive, planDeploy, planMove, reserveBlock, type MovePlan } from '../engine/game'
 import { dist, pointInPoly } from '../engine/geometry'
 import { moveField, type MoveField } from '../engine/movement'
+import { threatsTo, type Threats } from '../engine/threat'
 import { ability, defOf, enemiesOf, engagedWith, getUnit, onTable, runOf, unitGap } from '../engine/query'
 import type { Action, Formation, GameEvent, GameState, Unit, Vec } from '../engine/types'
-import { play, setMood, type Sound } from './audio'
+import { buzz, play, setMood, type Sound } from './audio'
 import { store } from './storage'
 
-export interface Ghost { to: Vec; spots: Vec[]; ok: boolean; reason?: string; plan?: MovePlan; pinned: boolean; warnings: string[]; targets: string[] }
+export interface Ghost { to: Vec; spots: Vec[]; ok: boolean; reason?: string; plan?: MovePlan; pinned: boolean; warnings: string[]; targets: string[]; /** Qué puede hacerle el enemigo en ese destino. Las cargas solo se calculan con el destino fijado. */ threats?: Threats }
 export interface TargetInfo { unit: Unit; kind: 'fuego' | 'carga' | 'lucha'; volley: Volley; fc: Forecast; chance?: number; need?: number; reply?: Forecast }
 export type VolleyEvent = Extract<GameEvent, { t: 'volley' }>
 export type ChargeEvent = Extract<GameEvent, { t: 'chargeRoll' }>
@@ -23,6 +24,11 @@ function shotSound(e: VolleyEvent, heavy: boolean): Sound {
   return heavy || e.groups.every(g => g.penNeed <= 3 && g.count <= 3) ? 'cannon' : 'shot'
 }
 
+/** Nombre corto de lo último que se hizo, para el botón Deshacer. */
+function labelOf(s: GameState, a: Action): string {
+  const n = 'unit' in a && a.unit ? getUnit(s, a.unit)?.name ?? '' : ''
+  switch (a.t) { case 'move': return `movimiento de ${n}`; case 'deploy': return `despliegue de ${n}`; case 'reserve': return `reserva de ${n}`; case 'order': return `orden a ${n}`; case 'hold': return `posición de ${n}`; case 'autoDeploy': return 'despliegue automático'; case 'endPhase': return 'fin de fase'; default: return `acción de ${n}` }
+}
 export class Session {
   selectedId: string | null = null
   targetId: string | null = null
@@ -35,7 +41,15 @@ export class Session {
   askEnd = false
   thinking = false
   version = 0
-  private history: GameState[] = []
+  private history: { state: GameState; label: string }[] = []
+  /** Filtro de acciones del tutorial: devuelve el motivo si ahora no toca. */
+  gate: ((a: Action) => string | null) | null = null
+  /** Sustituye a la IA (tutorial). */
+  brain: ((s: GameState) => Action) | null = null
+  /** Una sesión de práctica no pisa la partida guardada ni cuenta en el perfil. */
+  persist = true
+  /** El jugador ha pedido ver el turno rival deprisa. */
+  hurried = false
   private subs = new Set<() => void>()
   private fx = new Set<FxListener>()
   private timer: ReturnType<typeof setTimeout> | null = null
@@ -61,7 +75,8 @@ export class Session {
   get humans() { return this.state.players.filter(p => !p.ai).length }
   get myTurn() { return this.state.phase !== 'fin' && !this.state.players[this.state.active].ai }
   get selected() { return this.selectedId ? getUnit(this.state, this.selectedId) ?? null : null }
-  get canUndo() { const h = this.history.at(-1); return !!h && h.rng === this.state.rng && this.state.phase !== 'fin' && this.humans > 0 }
+  get canUndo() { const h = this.history.at(-1)?.state; return !!h && h.rng === this.state.rng && this.state.phase !== 'fin' && this.humans > 0 }
+  get undoLabel() { return this.canUndo ? this.history.at(-1)!.label : '' }
   get pending() { return this.myTurn ? actors(this.state, this.state.active) : [] }
   /** La unidad seleccionada es propia y puede actuar ahora. */
   get acting(): Unit | null {
@@ -93,6 +108,16 @@ export class Session {
     this.select(list[(i + dir + list.length) % list.length].id)
   }
   say(text: string) { this.notice = { text, n: (this.notice?.n ?? 0) + 1 }; play('error'); this.bump() }
+
+  /** Cambia la partida por otra, sin historial. La usan las lecciones del tutorial. */
+  load(s: GameState, select: string | null = null) {
+    if (this.timer) clearTimeout(this.timer)
+    this.state = s; this.history = []; this.tray = []; this.ghost = null; this.targetId = null; this.measure = null; this.measuring = false; this.askEnd = false; this.held = new Set(); this.selectedId = select; this.autoSelect(); if (select) this.selectedId = select
+    this.bump(); this.schedule()
+  }
+  /** Acelera lo que queda del turno rival. */
+  hurry() { if (!this.thinking || this.hurried) return; this.hurried = true; this.schedule(60); this.bump() }
+  private get pace() { return this.hurried ? 0.12 : PACE[store.settings.speed] }
 
   /* ---------- Vista previa ---------- */
   unitAt(p: Vec, slop = 0): Unit | null {
@@ -127,6 +152,7 @@ export class Session {
     const s = this.state, d = defOf(s, u)
     const moved: Unit = { ...u, moved: true, ran: plan.runs, still: false, retreated: engagedWith(s, u).length > 0, figures: u.figures.map((f, i) => ({ ...f, pos: plan.spots[i] })) }
     const view: GameState = { ...s, units: s.units.map(x => (x.id === u.id ? moved : x)) }
+    g.threats = threatsTo(view, moved, g.pinned)
     g.targets = enemiesOf(view, u.owner).filter(e => shootingVolley(view, moved, e).groups.length > 0).map(e => e.id)
     if (moved.retreated) g.warnings.push(ability(s, u, 'inquebrantable') ? 'Retirada: sin disparar ni cargar' : 'Retirada: +1 de presión, sin disparar ni cargar')
     else if (plan.runs) g.warnings.push(g.targets.length ? 'Corre: no podrá cargar' : 'Corre: no podrá disparar ni cargar')
@@ -149,6 +175,20 @@ export class Session {
       return e.length ? e.map(unit => ({ unit, kind: 'lucha' as const })) : chargeTargets(s, u).map(unit => ({ unit, kind: 'carga' as const }))
     }
     return []
+  }
+  private rankCache: { state: GameState; id: string; v: { unit: Unit; kind: TargetInfo['kind']; dmg: number; chance?: number }[] } | null = null
+  /** Objetivos de la unidad activa, del más rentable al menos: daño medio esperado, contando la opción de llegar. */
+  ranked() {
+    const u = this.acting, s = this.state; if (!u || (s.phase !== 'fuego' && s.phase !== 'choque')) return []
+    if (this.rankCache?.state === s && this.rankCache.id === u.id) return this.rankCache.v
+    const v = this.targetsOf(u).map(t => { const charge = t.kind === 'carga', chance = charge ? chargeChance(s, u, chargeNeed(s, u, t.unit)) : undefined, dmg = meanDamage(t.kind === 'fuego' ? shootingVolley(s, u, t.unit) : meleeVolley(s, charge ? { ...u, charged: true } : u, t.unit, charge), t.unit); return { ...t, dmg, chance } }).sort((a, b) => b.dmg * (b.chance ?? 1) - a.dmg * (a.chance ?? 1))
+    this.rankCache = { state: s, id: u.id, v }; return v
+  }
+  /** Elige el objetivo n de la lista, o el siguiente con `step`. */
+  aimAt(n: number, step = false) {
+    const l = this.ranked(); if (!l.length) return null
+    const i = step ? (l.findIndex(t => t.unit.id === this.targetId) + n + l.length * 2) % l.length : n; if (!l[i]) return null
+    this.targetId = l[i].unit.id; this.held = new Set(); play('tap'); this.bump(); return l[i].unit
   }
   targetInfo(): TargetInfo | null {
     const u = this.acting, t = this.targetId ? getUnit(this.state, this.targetId) : null
@@ -229,15 +269,17 @@ export class Session {
   undo() {
     if (!this.canUndo) return
     if (this.timer) clearTimeout(this.timer)
-    this.state = this.history.pop()!
+    this.state = this.history.pop()!.state
     this.thinking = false; this.tray = []; this.askEnd = false
     this.selectedId = null; this.autoSelect()
-    store.saveGame(this.state); this.bump(); this.schedule()
+    if (this.persist) store.saveGame(this.state)
+    buzz(12); play('tap'); this.bump(); this.schedule()
   }
   act(a: Action) {
     if (!this.myTurn) return
+    const why = this.gate?.(a); if (why) return this.say(why)
     const before = this.state
-    if (this.run(a)) this.history.push(before)
+    if (this.run(a)) { this.history.push({ state: before, label: labelOf(before, a) }); buzz(a.t === 'shoot' || a.t === 'charge' || a.t === 'fight' ? [18, 40, 28] : 14) }
     if (this.history.length > 60) this.history.shift()
     this.bump()
   }
@@ -254,16 +296,18 @@ export class Session {
     this.fx.forEach(f => f(r.events, before, r.state))
     if (rolls.length || !this.myTurn) this.selectedId = null // deja sitio para leer la tirada
     this.autoSelect()
-    store.saveGame(r.state.phase === 'fin' ? null : r.state)
-    if (r.state.phase === 'fin') Session.onFinish(r.state, this.gameId)
+    if (this.persist) store.saveGame(r.state.phase === 'fin' ? null : r.state)
+    if (this.persist && r.state.phase === 'fin') Session.onFinish(r.state, this.gameId)
     // Tras una tirada del jugador, la IA deja tiempo para leer el resultado.
-    this.schedule(this.waitFor(r.events) + (rolls.length && !before.players[before.active].ai ? 1100 * PACE[store.settings.speed] : 0))
+    this.schedule(this.waitFor(r.events) + (rolls.length && !before.players[before.active].ai ? 1100 * this.pace : 0))
+    // Le vuelve a tocar: se nota aunque estuviera mirando a otro lado.
+    if (this.myTurn && before.players[before.active].ai) { this.hurried = false; play('turn') }
     return true
   }
   private waitFor(ev: GameEvent[]): number {
     let ms = 260
     for (const e of ev) ms += e.t === 'volley' ? 1100 : e.t === 'chargeRoll' ? 600 : e.t === 'move' ? 380 : e.t === 'round' ? 800 : 0
-    return ms * PACE[store.settings.speed]
+    return ms * this.pace
   }
   private sounds(ev: GameEvent[], before: GameState) {
     const heavy = (id: string) => { const u = getUnit(before, id); return !!u && defOf(before, u).tag === 'coloso' }
@@ -292,7 +336,7 @@ export class Session {
     if (!ai || this.dead) return
     this.timer = setTimeout(() => {
       if (this.dead || this.state.phase === 'fin' || !this.state.players[this.state.active].ai) return
-      if (!this.run(chooseAction(this.state))) this.run({ t: 'endPhase' })
+      if (!this.run((this.brain ?? chooseAction)(this.state))) this.run({ t: 'endPhase' })
       this.bump()
     }, ms)
   }

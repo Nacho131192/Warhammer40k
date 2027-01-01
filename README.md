@@ -4,7 +4,7 @@ Wargame táctico por turnos para navegador, en PC y móvil. El océano se retir�
 
 **Jugar:** https://nacho131192.github.io/Warhammer40k/
 
-Tablero 3D con cinco calidades gráficas, vista desde los ojos de cada unidad (o carta 2D), IA con tres niveles, dos jugadores en la misma pantalla, constructor de ejércitos y facciones propias en JSON.
+Tutorial guiado, tablero 3D con seis calidades gráficas, vista desde los ojos de cada unidad (o carta 2D), IA con tres niveles, dos jugadores en la misma pantalla, constructor de ejércitos y facciones propias en JSON.
 
 ## Ejecutar
 
@@ -38,6 +38,10 @@ Sin configurar nada, el juego funciona en modo invitado y guarda el perfil en el
 | Confirmar | Botón, Intro o segundo clic | Botón o segundo toque |
 | Desplazar y acercar | Arrastrar el fondo y rueda | Un dedo y pellizco |
 | Girar la cámara | Botón derecho, o Q y R | Girar dos dedos |
+| Mover la cámara | Flechas | Un dedo |
+| Elegir objetivo | 1 a 9, o T para el siguiente | Lista de objetivos |
+| Acelerar el turno rival | Espacio | Botón |
+| Controles y lecciones | ? | Botón |
 | Vista cenital | V | Botón |
 | Campo de visión | L | Botón |
 | Ojos de la unidad | O, y Esc para volver | Botón |

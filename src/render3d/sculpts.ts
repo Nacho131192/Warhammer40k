@@ -7,13 +7,18 @@ import { BONE } from './bones'
 import type { Model, P3 } from './kit'
 
 interface Group { l: number; p: number; b: number; a: P3; j: P3; m: number; t: number; v: number; n: number; i: number; k: number }
-export interface Sculpture { paints: [string, number, number, number][]; aims: P3[]; groups: Group[]; data: ArrayBuffer }
+export interface Sculpture { paints: [string, number, number, number][]; aims: P3[]; groups: Group[]; data: ArrayBuffer; /** Boca del arma, en el espacio del modelo. */ boca?: P3 }
+/** Archivos de una escultura: el de la mesa, el ultra y el de densidad sin límite. */
+export type Grade = 'mesa' | 'hd' | 'uhd'
 
 const files = import.meta.glob('./sculpts/*.bin', { query: '?url', import: 'default', eager: true }) as Record<string, string>
-const url = (id: string, hd: boolean) => files[`./sculpts/${id}${hd ? '.hd' : ''}.bin`]
+const name = (id: string, g: Grade) => (g === 'mesa' ? id : `${id}.${g}`), url = (id: string, g: Grade) => files[`./sculpts/${name(id, g)}.bin`]
 const loaded = new Map<string, Sculpture>(), waiting = new Map<string, Promise<void>>()
-export const hasBlender = (id: string) => !!url(id, false)
-export const hasHd = (id: string) => loaded.has(`${id}.hd`)
+export const hasBlender = (id: string) => !!url(id, 'mesa')
+/** La mejor malla que existe para un perfil: solo algunas unidades tienen la de densidad sin límite. */
+export const bestGrade = (id: string, raw: boolean): Grade => (raw && url(id, 'uhd') ? 'uhd' : 'hd')
+export const hasHd = (id: string, raw = false) => loaded.has(name(id, bestGrade(id, raw)))
+export const mouthOf = (id: string): P3 | undefined => loaded.get(id)?.boca
 /** Descargas en curso, para el diagnóstico y para no lanzar demasiadas a la vez. */
 export const pendingSculptures = () => waiting.size
 
@@ -23,8 +28,8 @@ export function parseSculpture(raw: ArrayBuffer): Sculpture {
   return { ...h, data: raw.slice(4 + n) }
 }
 /** Descarga una escultura. Si falla, el juego sigue con la miniatura hecha por código. */
-export function loadSculpture(id: string, hd = false): Promise<void> {
-  const key = `${id}${hd ? '.hd' : ''}`, u = url(id, hd)
+export function loadSculpture(id: string, grade: Grade = 'mesa'): Promise<void> {
+  const key = name(id, grade), u = url(id, grade)
   if (!u || loaded.has(key) || typeof DecompressionStream === 'undefined') return Promise.resolve()
   let p = waiting.get(key)
   if (!p) {
@@ -40,11 +45,13 @@ export function loadSculpture(id: string, hd = false): Promise<void> {
   return p
 }
 /** Nivel de detalle disponible ahora mismo: el de escaparate cae al de cerca mientras no llega. */
-export function sculptureAt(id: string, lod: number): { s: Sculpture; lod: number } | null {
-  const hd = lod === 0 ? loaded.get(`${id}.hd`) : undefined; if (hd) return { s: hd, lod: 0 }
-  const s = loaded.get(id); return s ? { s, lod: Math.max(1, lod) } : null
+export function sculptureAt(id: string, lod: number, raw = false): { s: Sculpture; lod: number; grade: Grade } | null {
+  if (lod === 0) for (const g of raw ? (['uhd', 'hd'] as const) : (['hd'] as const)) { const s = loaded.get(`${id}.${g}`); if (s) return { s, lod: 0, grade: g } }
+  const s = loaded.get(id); return s ? { s, lod: Math.max(1, lod), grade: 'mesa' } : null
 }
 
+/** Olvida el archivo de una malla sin límite: pesa decenas de megas y se puede volver a pedir. */
+export const forgetRaw = (id: string) => loaded.delete(`${id}.uhd`)
 /** Triángulos de una figura sin construir la malla. */
 export const sculptureTriangles = (s: Sculpture, lod: number, alt: boolean) => s.groups.reduce((n, g) => (g.l === lod && (g.t === 0 || g.t === (alt ? 2 : 1)) ? n + g.k / 3 : n), 0)
 /** El cuello está 0,16″ por debajo del centro de la cabeza (`arte/blender/humano.py`). */

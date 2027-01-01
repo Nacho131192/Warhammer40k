@@ -1,6 +1,7 @@
 /** Caja de piezas para modelar por código. Color y material PBR por vértice; torretas como partes articuladas. */
 import * as THREE from 'three'
 import { BONE, BONES, type BoneId } from './bones'
+import { DETAIL_GLSL } from './detail'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 export interface Paint { c: string; metal?: number; rough?: number; glow?: number }
@@ -188,27 +189,30 @@ export function kitDepth(time: { value: number }) {
   m.onBeforeCompile = sh => { sh.uniforms.uT = time; sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${BONES}`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 nn = vec3(0., 1., 0.); boned(transformed, nn, 0.);') }
   return m
 }
-export function kitMaterial(opts: THREE.MeshStandardMaterialParameters = {}, fine = true, micro = false, time: { value: number } = { value: 0 }): THREE.MeshStandardMaterial {
+export function kitMaterial(opts: THREE.MeshStandardMaterialParameters = {}, fine = true, micro = false, time: { value: number } = { value: 0 }, detail: THREE.Texture | null = null): THREE.MeshStandardMaterial {
+  const det = !!detail
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1, ...opts })
-  m.customProgramCacheKey = () => `kit-${fine}-${micro}`
+  m.customProgramCacheKey = () => `kit-${fine}-${micro}-${det}`
   m.onBeforeCompile = sh => {
-    sh.uniforms.uT = time
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 pbr;\nvarying vec4 vPbr; varying vec3 vObj;\n${BONES}`).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 pn = objectNormal; boned(pn, objectNormal, 1.);').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPbr = pbr; vObj = position; vec3 n0 = vec3(0.); boned(transformed, n0, 0.);')
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vPbr; varying vec3 vObj; float kGrime = .5; float kWear = 0.; float kBump = .5;\n${fine ? NOISE : ''}`)
+    sh.uniforms.uT = time; if (det) sh.uniforms.uDet = { value: detail }
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 pbr;\nvarying vec4 vPbr; varying vec3 vObj;${det ? ' varying vec3 vN0;' : ''}\n${BONES}`).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 pn = objectNormal; boned(pn, objectNormal, 1.);').replace('#include <begin_vertex>', `#include <begin_vertex>\nvPbr = pbr; vObj = position;${det ? ' vN0 = normal;' : ''} vec3 n0 = vec3(0.); boned(transformed, n0, 0.);`)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vPbr; varying vec3 vObj; float kGrime = .5; float kWear = 0.; float kBump = .5;\n${fine ? NOISE : ''}${det ? DETAIL_GLSL : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${fine ? `
         kGrime = n3(vObj * 3.1) * .6 + n3(vObj * 11.) * .4;
-        ${micro ? `// Microdetalle calculado en el momento: nítido a cualquier distancia. Se apaga antes de ser menor que un píxel para no parpadear.
+        ${det ? `vec4 kD = kDetail(vObj, vPbr, dot(diffuseColor.rgb, vec3(.3, .6, .1))); diffuseColor.rgb *= 1. + (kD.z - .5) * mix(.55, .3, vPbr.x) * (1. - min(1., vPbr.z));` : micro ? `// Microdetalle calculado en el momento: nítido a cualquier distancia. Se apaga antes de ser menor que un píxel para no parpadear.
         float fw = length(fwidth(vObj)), m1 = 1. - smoothstep(.012, .035, fw), m2 = 1. - smoothstep(.004, .012, fw);
         float scr = smoothstep(.62, .8, n3(vec3(vObj.x * 31. + vObj.y * 9., vObj.y * 190., vObj.z * 31.))) * m1 * smoothstep(.3, .7, vPbr.x);
         // La tela lleva trama; el metal, arañazos.
         float weave = (sin(vObj.y * 420.) * sin((vObj.x + vObj.z) * 420.)) * m2 * (1. - vPbr.x) * smoothstep(.7, .85, vPbr.y); diffuseColor.rgb *= 1. + weave * .07; kGrime = mix(kGrime, n3(vObj * 34.), .22 * m1) + (n3(vObj * 95.) - .5) * .16 * m2; diffuseColor.rgb *= 1. - scr * .16 * (1. - vPbr.z);` : ''}
-        kBump = ${micro ? 'n3(vObj * 3.1) * .7 + n3(vObj * 26.) * .06 * m1 - scr * .022' : 'kGrime'};
+        kBump = ${det ? 'n3(vObj * 3.1) * .7' : micro ? 'n3(vObj * 3.1) * .7 + n3(vObj * 26.) * .06 * m1 - scr * .022' : 'kGrime'};
         diffuseColor.rgb *= mix(.66, 1.14, smoothstep(.22, .72, kGrime));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.17, .075, .035), vPbr.x * smoothstep(.6, .8, n3(vObj * 4.7 + 9.)) * .34);
         kWear = vPbr.w * smoothstep(.34, .58, n3(vObj * 7.3 + 3.)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.56, .55, .5), kWear * .8);` : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.5), vPbr.w * .4);'}`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * vPbr.y + (.5 - kGrime) * .3 - kWear * .25, .08, 1.);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * vPbr.y + (.5 - kGrime) * .3 - kWear * .25 DETR, .08, 1.);'.replace('DETR', det ? '+ (kD.w - .5) * .42' : ''))
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = max(metalness * vPbr.x, kWear * .8);')
-      .replace('#include <normal_fragment_maps>', fine ? 'normal = bumpN(normal, -vViewPosition, kBump, .035);' : '')
+      .replace('#include <normal_fragment_maps>', fine ? `normal = bumpN(normal, -vViewPosition, kBump, .035);${det ? ` { vec3 smoothN = normal; normal = bumpG(normal, -vViewPosition, dot(kGrad, dFdx(vObj)) * .021 * kDepth, dot(kGrad, dFdy(vObj)) * .021 * kDepth);
+        // Antialias del brillo: donde la normal cambia más rápido que los píxeles, la superficie se ve más mate.
+        vec3 nx = dFdx(normal), ny = dFdy(normal); roughnessFactor = sqrt(clamp(roughnessFactor * roughnessFactor + min(.2, .35 * (dot(nx, nx) + dot(ny, ny))), 0., 1.)); }` : ''}` : '')
       .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * vPbr.z;\n${fine ? 'totalEmissiveRadiance += vec3(.32, .42, .5) * pow(1. - max(dot(normalize(vViewPosition), normal), 0.), 3.5) * .22;' : ''}`)
   }
   return m

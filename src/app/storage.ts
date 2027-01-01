@@ -4,10 +4,10 @@ import { setEquivalents, withEquivalents } from '../data/equivalencias'
 import { SCENARIOS } from '../data/maps'
 import { packToJson, parsePack, type Pack } from '../engine/pack'
 
-export type Graphics = 'auto' | 'carta' | 'bajo' | 'medio' | 'alto' | 'ultra' | 'maximo'
-export interface Settings { speed: 'lenta' | 'normal' | 'rapida'; sound: boolean; volume: number; music: number; confirmEnd: boolean; motion: boolean; textScale: number; graphics: Graphics; liveries: Record<string, string>; equivalencias: boolean; /** Ficha de unidad plegada a lo esencial. */ compacto: boolean }
+export type Graphics = 'auto' | 'carta' | 'bajo' | 'medio' | 'alto' | 'ultra' | 'maximo' | 'ilimitado'
+export interface Settings { speed: 'lenta' | 'normal' | 'rapida'; sound: boolean; volume: number; music: number; confirmEnd: boolean; motion: boolean; textScale: number; graphics: Graphics; liveries: Record<string, string>; equivalencias: boolean; /** Ficha de unidad plegada a lo esencial. */ compacto: boolean; vibracion: boolean; /** Último paso del tutorial alcanzado. */ leccion: number; /** Tutorial terminado alguna vez. */ aprendido: boolean }
 export const DEFAULTS: Settings = {
-  speed: 'normal', sound: true, volume: 0.6, music: 0.4, confirmEnd: true, textScale: 1, graphics: 'auto', liveries: {}, equivalencias: true, compacto: false,
+  speed: 'normal', sound: true, volume: 0.6, music: 0.4, confirmEnd: true, textScale: 1, graphics: 'auto', liveries: {}, equivalencias: true, compacto: false, vibracion: true, leccion: 0, aprendido: false,
   motion: typeof matchMedia === 'undefined' || !matchMedia('(prefers-reduced-motion: reduce)').matches,
 }
 /** Automático: medio en móviles y tabletas, alto en escritorio con holgura. */
@@ -17,7 +17,7 @@ export function graphicsTier(g: Graphics): Exclude<Graphics, 'auto'> {
   return touch ? (cores >= 6 ? 'medio' : 'bajo') : cores >= 8 ? 'alto' : 'medio'
 }
 /** Escalón inferior al que se baja si el equipo no aguanta el actual. */
-export const lowerTier = (g: Exclude<Graphics, 'auto'>): Exclude<Graphics, 'auto'> => (['carta', 'carta', 'bajo', 'medio', 'alto', 'ultra'] as const)[['carta', 'bajo', 'medio', 'alto', 'ultra', 'maximo'].indexOf(g)]
+export const lowerTier = (g: Exclude<Graphics, 'auto'>): Exclude<Graphics, 'auto'> => (['carta', 'carta', 'bajo', 'medio', 'alto', 'ultra', 'maximo'] as const)[['carta', 'bajo', 'medio', 'alto', 'ultra', 'maximo', 'ilimitado'].indexOf(g)]
 const K = { settings: 'bajamar.ajustes', armies: 'bajamar.ejercitos', factions: 'bajamar.facciones', packs: 'bajamar.paquetes', game: 'bajamar.partida' }
 function read<T>(k: string, fallback: T): T {
   try { const v = localStorage.getItem(k); return v ? (JSON.parse(v) as T) : fallback } catch { return fallback }

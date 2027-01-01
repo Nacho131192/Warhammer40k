@@ -1,5 +1,5 @@
 // Caché: recursos con hash, primero el guardado; páginas, primero la red para no servir versiones viejas.
-const NAME = 'bajamar-v1', LIMIT = 160
+const NAME = 'bajamar-v1', LIMIT = 200
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('bajamar-') && k !== NAME).map(k => caches.delete(k)))).then(() => self.clients.claim())))
 self.addEventListener('fetch', e => {

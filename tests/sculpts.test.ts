@@ -13,7 +13,17 @@ const read = (n: string) => { const b = gunzipSync(readFileSync(`${dir}/${n}`));
 describe('esculturas de Blender', () => {
   test('hay una por cada líder y coloso, por cada unidad del Faro y del Dique, y ninguna de más', () => {
     expect(big.length).toBe(32)
-    expect(readdirSync(dir).filter(n => n.endsWith('.bin')).sort()).toEqual(big.flatMap(d => [`${d.id}.bin`, `${d.id}.hd.bin`]).sort())
+    expect(readdirSync(dir).filter(n => n.endsWith('.bin')).sort()).toEqual(big.flatMap(d => [`${d.id}.bin`, `${d.id}.hd.bin`, ...(dense.has(d.id) ? [`${d.id}.uhd.bin`] : [])]).sort())
+  })
+  test.each(big.filter(d => dense.has(d.id)).map(d => [d.id, d] as const))('%s: la malla sin límite conserva silueta, huesos, ojos y boca del arma', (id, d) => {
+    const raw = read(`${id}.uhd.bin`), lo = read(`${id}.bin`), a = buildSculpture(raw, 0, '#fff', false, {}), b = buildSculpture(lo, 1, '#fff', false, {})
+    expect(a.triangles).toBeGreaterThan(200_000); expect(a.triangles).toBeLessThan(560_000); expect(statSync(`${dir}/${id}.uhd.bin`).size).toBeLessThan(6_000_000)
+    expect(Math.abs(a.height - b.height)).toBeLessThan(0.12); expect(a.eye).toBe(b.eye); expect(a.aims.length).toBe(b.aims.length)
+    const bones = (s: typeof raw) => [...new Set(s.groups.map(g => g.b))].sort().join(); expect(bones(raw)).toBe(bones(lo))
+    let top = 0; const ix = a.body.index!; for (let i = 0; i < ix.count; i++) top = Math.max(top, ix.getX(i)); expect(top).toBeLessThan(a.body.attributes.position.count)
+    // El fogonazo sale de una pieza real del arma: hay geometría a menos de 0,35″ de la boca (la bocina del campanario está hueca).
+    const fires = d.weapons.some(w => facs.find(f => f.units.includes(d))!.weapons.find(x => x.id === w)!.kind === 'fuego'); expect(!!raw.boca).toBe(fires); expect(raw.boca).toEqual(lo.boca)
+    if (raw.boca) { let near = Infinity; for (const [g, o] of [[b.body, [0, 0, 0]], ...b.aims.map(x => [x.geo, x.pivot])] as [typeof b.body, number[]][]) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) near = Math.min(near, Math.hypot(p.getX(i) + o[0] - raw.boca[0], p.getY(i) + o[1] - raw.boca[1], p.getZ(i) + o[2] - raw.boca[2])) } expect(near).toBeLessThan(0.35) }
   })
   test.each(big.map(d => [d.id, d] as const))('%s: geometría válida, ligera y con huesos', (id, d) => {
     expect(statSync(`${dir}/${id}.bin`).size).toBeLessThan(900_000); expect(statSync(`${dir}/${id}.hd.bin`).size).toBeLessThan(1_300_000)

@@ -1,13 +1,19 @@
 import { Chart } from './Chart'
-import { go } from './hooks'
+import { account } from '../account'
+import { STEPS } from '../app/tutorial'
+import { go, useStore } from './hooks'
 import { Avatar } from './avatars'
 import { useAccount } from './ProfilePage'
 import { stats } from '../account/model'
 
 export function Menu({ canResume }: { canResume: boolean }) {
+  const st = useStore(), { aprendido, leccion } = st.settings, learn: [string, string, string] = ['tutorial', 'Aprender a jugar', aprendido ? 'Repite el tutorial cuando quieras' : leccion ? `Sigue por el paso ${leccion + 1} de ${STEPS.length}` : 'Una batalla guiada, paso a paso']
+  const novice = !aprendido && !canResume && !account.data.matches.length
   const items: [string, string, string][] = [
     ...(canResume ? [['partida', 'Continuar', 'Vuelve a la última activación'] as [string, string, string]] : []),
+    ...(novice ? [learn] : []),
     ['jugar', 'Jugar', 'Contra la máquina o a dos en la misma pantalla'],
+    ...(novice ? [] : [learn]),
     ['ejercitos', 'Ejércitos', 'Crea y guarda tus listas'],
     ['reglas', 'Reglas y facciones', 'Consulta cualquier fase, unidad o arma'],
     ['opciones', 'Opciones', 'Ritmo, sonido y facciones propias'],

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Faction, UnitDef } from '../engine/types'
 import { gestureFor } from '../render3d/actions'
 import type { ActionName } from '../render3d/bones'
-import { loadSculpture } from '../render3d/sculpts'
+import { bestGrade, loadSculpture } from '../render3d/sculpts'
 import { LIVERIES } from '../render3d/liveries'
 import type { Showcase } from '../render3d/showcase'
 import { useStore } from './hooks'
@@ -12,13 +12,13 @@ import { Choice } from './parts'
 /** Escaparate de una miniatura a pantalla completa. */
 export function Inspect({ f, d, side = 0, onClose }: { f: Faction; d: UnitDef; side?: 0 | 1; onClose: () => void }) {
   const st = useStore(), box = useRef<HTMLDivElement>(null), dlg = useRef<HTMLDialogElement>(null), show = useRef<Showcase | null>(null), pts = useRef(new Map<number, { x: number; y: number }>())
-  const [bando, setBando] = useState<0 | 1>(side), [alt, setAlt] = useState(''), [mesh, setMesh] = useState({ triangles: 0, bytes: 0 }), [lod, setLod] = useState<0 | 1 | 2 | 3>(0), [wire, setWire] = useState(false), [walk, setWalk] = useState(false), [state, setState] = useState<'carga' | 'listo' | 'fallo'>('carga'), livery = st.settings.liveries[f.id] ?? 'base'
+  const [bando, setBando] = useState<0 | 1>(side), [alt, setAlt] = useState(''), [mesh, setMesh] = useState({ triangles: 0, bytes: 0 }), [lod, setLod] = useState<-1 | 0 | 1 | 2 | 3>(0), [wire, setWire] = useState(false), [walk, setWalk] = useState(false), [state, setState] = useState<'carga' | 'listo' | 'fallo'>('carga'), livery = st.settings.liveries[f.id] ?? 'base'
   useEffect(() => { dlg.current?.showModal(); let live = true; import('../render3d/showcase').then(m => { if (live) { show.current = new m.Showcase(box.current!, st.settings.motion); setState('listo') } }).catch(() => live && setState('fallo')); return () => { live = false; show.current?.dispose(); show.current = null } }, [])
   useEffect(() => {
     if (state !== 'listo') return
     let live = true
     // La escultura de más detalle se descarga al abrir la ficha.
-    void loadSculpture(d.id, lod === 0).then(() => { if (live && show.current) setMesh(show.current.show(f, d, bando, !!alt, livery, lod)) })
+    void loadSculpture(d.id, lod < 0 ? bestGrade(d.id, true) : lod === 0 ? 'hd' : 'mesa').then(() => { if (live && show.current) setMesh(show.current.show(f, d, bando, !!alt, livery, Math.max(0, lod) as 0 | 1 | 2 | 3, lod < 0)) })
     return () => { live = false }
   }, [state, bando, alt, livery, d, lod])
   useEffect(() => { const el = box.current!, w = (e: WheelEvent) => { e.preventDefault(); show.current?.zoom(Math.exp(-e.deltaY * 0.0015)) }; el.addEventListener('wheel', w, { passive: false }); return () => el.removeEventListener('wheel', w) }, [])
@@ -41,7 +41,7 @@ export function Inspect({ f, d, side = 0, onClose }: { f: Faction; d: UnitDef; s
         {d.options.length > 0 && <Choice label="Equipo" value={alt} onChange={setAlt} options={[{ v: '', name: 'De serie' }, { v: 'x', name: 'Equipo especial' }]} />}
         {st.settings.motion && <button className="btn" aria-pressed={walk} onClick={() => { show.current?.setWalk(!walk); setWalk(!walk) }}>{walk ? 'Parar' : 'Andar'}</button>}
         {st.settings.motion && <div className="seg" role="group" aria-label="Animaciones">{moves.map(([a, n]) => <button key={a} onClick={() => show.current?.act(a)}>{n}</button>)}</div>}
-        <Choice<number> label="Nivel de detalle" value={lod} onChange={v => setLod(v as 0 | 1 | 2 | 3)} options={[{ v: 0, name: 'Ultra' }, { v: 1, name: 'Cerca' }, { v: 2, name: 'Media' }, { v: 3, name: 'Lejos' }]} />
+        <Choice<number> label="Nivel de detalle" value={lod} onChange={v => setLod(v as -1 | 0 | 1 | 2 | 3)} options={[...(bestGrade(d.id, true) === 'uhd' ? [{ v: -1, name: 'Sin límite' }] : []), { v: 0, name: 'Ultra' }, { v: 1, name: 'Cerca' }, { v: 2, name: 'Media' }, { v: 3, name: 'Lejos' }]} />
         <button className="btn" aria-pressed={wire} onClick={() => { show.current?.setWire(!wire); setWire(!wire) }}>{wire ? 'Ver superficie' : 'Ver malla'}</button>
         <p className="hint">Arrastra para girar y usa la rueda o dos dedos para acercarte.{mesh.triangles > 0 && <b> {mesh.triangles.toLocaleString('es-ES')} triángulos, {(mesh.bytes / 1e6).toFixed(1).replace('.', ',')} MB.</b>}</p>
       </footer>

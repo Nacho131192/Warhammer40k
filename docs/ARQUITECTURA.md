@@ -50,6 +50,7 @@ La interfaz habla con el tablero mediante `BoardRenderer` (`src/render/types.ts`
 | Alto | 1 200 000 | 220 MB | 0 | Sí |
 | Ultra | 3 000 000 | 420 MB | 0 | Sí |
 | Máximo | 7 000 000 | 800 MB | 0 | Sí |
+| Sin límite | 18 000 000 | 1800 MB | 0, con la malla de referencia | Sí |
 
 El nivel 0 (`<id>.hd.bin`) se descarga cuando una unidad lo necesita, de dos en dos, y mientras tanto se ve el 1. Se libera a los 20 segundos sin usarse, o antes si se pasa de la memoria de mallas. Si el equipo no llega ni bajando la resolución, el presupuesto también se recorta. El panel **Gráficos** de la partida (tecla G) enseña todo esto en directo; la memoria es una estimación, porque el navegador no da la cifra real.
 
@@ -86,6 +87,26 @@ EXPORTAR=1 bash arte/blender/ver.sh <carpeta de vistas previas> capataz,grua alm
 ```
 
 Los argumentos separados por espacios se procesan en paralelo. Cada unidad produce `<id>.bin` (tres niveles, para la mesa) y `<id>.hd.bin` (escaparate). Es un formato propio: gzip con cabecera JSON y vértices de 12 bytes, con oclusión ambiental y desgaste horneados. `tests/sculpts.test.ts` comprueba geometría, huesos, peso y número de triángulos.
+
+**Sin límite.** Las 16 unidades del Faro y del Dique tienen además `<id>.uhd.bin`: la escultura rehecha con más densidad (`DENSIDAD=1.6`), de 217 000 a 374 000 triángulos. Solo la descargan ese perfil y el visor de miniaturas.
+
+```
+ILIMITADA=1 DENSIDAD=1.6 bash arte/blender/ver.sh <carpeta> vigilantes alabarderos
+```
+
+Cada una gasta bastante memoria: mejor en tandas de seis.
+
+**Microrrelieve.** `detail.ts` dibuja en la GPU una textura en cuatro capas (metal, tela, cuero y pintura) con pendiente, altura y rugosidad. Se proyecta por los tres ejes del modelo en reposo, así que no necesita UV ni descargas y sigue a los huesos. WebGL 2 no tiene teselación, y el relieve simulado no cambia la silueta: por eso el volumen es malla real y la textura solo pone el grano. El brillo se suaviza donde la normal cambia más rápido que los píxeles.
+
+**Bocas de arma.** La cabecera de cada escultura guarda `boca`; `muzzle` la lleva al mundo, con el giro de la torreta, para colocar fogonazo y proyectiles.
+
+## Consecuencias antes de confirmar
+
+`src/engine/threat.ts` dice quién podrá disparar o cargar a una unidad en su destino, con las mismas funciones que usa el motor (`tests/flow.test.ts` lo comprueba ejecutando las acciones). `Session.ranked` ordena los objetivos por daño medio esperado.
+
+## Tutorial
+
+`src/app/tutorial.ts` contiene los pasos como datos: texto, pista, partida inicial, qué señalar, qué acciones admitir y cuándo está hecho. Usa una `Session` normal con tres ganchos: `gate` filtra acciones, `brain` sustituye a la IA y `persist = false` evita tocar la partida guardada y el perfil. Cada paso tiene `solve`, que lo resuelve con acciones legales: sirve para saltarlo y para que las pruebas recorran el tutorial entero. `src/ui/Coach.tsx` es la tarjeta y el señalador.
 
 ## Campo de visión
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Session } from '../app/session'
 import type { GameState } from '../engine/types'
 import { Battle } from './Battle'
+import { Lesson } from './Coach'
 import { Builder } from './Builder'
 import { go, useRoute, useStore } from './hooks'
 import { Menu } from './Menu'
@@ -25,6 +26,7 @@ export function App() {
     if (session) return <Battle session={session} key={session.state.scenario.id + session.state.map.id} />
     return <Resume onLoad={s => setSession(new Session(s))} />
   }
+  if (page === 'tutorial') return <Lesson key={arg ?? 'seguir'} chapter={arg} />
   if (page === 'jugar') return <Setup onStart={start} />
   if (page === 'ejercitos') return <Builder id={arg} />
   if (page === 'reglas') return <Rules section={arg} />

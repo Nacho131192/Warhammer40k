@@ -475,10 +475,10 @@ export const EYE: Record<string, number> = { grua: 2.5, tuneladora: 2.72, campan
 const cache = new Map<string, Model>()
 const OWN = ['dique', 'sal', 'coro', 'flota', 'faro', 'meridiano']
 export const hasSculpt = (id: string) => id in SCULPTS
-export function modelFor(f: Faction, d: UnitDef, side: 0 | 1, alt: boolean, lod: Lod = 0, livery?: string, pose = 0): Model {
+export function modelFor(f: Faction, d: UnitDef, side: 0 | 1, alt: boolean, lod: Lod = 0, livery?: string, pose = 0, raw = false): Model {
   const own = OWN.includes(f.id) && hasSculpt(d.id)
-  const art = own ? sculptureAt(d.id, lod) : null
-  const key = `${art ? `b${art.lod}` : ''}${own ? d.id : `gen-${d.tag}`}|${side}|${alt}|${art ? art.lod : lod}|${own ? livery ?? 'base' : ''}|${art ? 0 : pose}`
+  const art = own ? sculptureAt(d.id, lod, raw) : null
+  const key = `${art ? `b${art.lod}${art.grade}` : ''}${own ? d.id : `gen-${d.tag}`}|${side}|${alt}|${art ? art.lod : lod}|${own ? livery ?? 'base' : ''}|${art ? 0 : pose}`
   let g = cache.get(key)
   if (!g && art) cache.set(key, (g = buildSculpture(art.s, art.lod, SIDE[side], alt, liveryMap(f.id, livery))))
   if (!g) {
@@ -490,8 +490,8 @@ export function modelFor(f: Faction, d: UnitDef, side: 0 | 1, alt: boolean, lod:
 }
 const counts = new Map<string, number>()
 /** Triángulos que costaría una figura. Con escultura no construye nada; sin ella, el nivel 0 se estima a partir del 1. */
-export function trianglesOf(f: Faction, d: UnitDef, side: 0 | 1, alt: boolean, lod: Lod, livery?: string): number {
-  const own = OWN.includes(f.id) && hasSculpt(d.id), art = own ? sculptureAt(d.id, lod) : null, key = `${own ? d.id : `gen-${d.tag}`}|${alt}|${art ? `b${art.lod}` : lod}`
+export function trianglesOf(f: Faction, d: UnitDef, side: 0 | 1, alt: boolean, lod: Lod, livery?: string, raw = false): number {
+  const own = OWN.includes(f.id) && hasSculpt(d.id), art = own ? sculptureAt(d.id, lod, raw) : null, key = `${own ? d.id : `gen-${d.tag}`}|${alt}|${art ? `b${art.lod}${art.grade}` : lod}`
   let n = counts.get(key)
   if (n === undefined) counts.set(key, (n = art ? sculptureTriangles(art.s, art.lod, alt) : lod === 0 ? modelFor(f, d, side, alt, 1, livery).triangles * 1.8 : modelFor(f, d, side, alt, lod, livery).triangles))
   return n

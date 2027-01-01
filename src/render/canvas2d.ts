@@ -149,6 +149,9 @@ export class CanvasBoard implements BoardRenderer {
     this.drawRanges(sc)
     this.drawUnits(sc, now)
     if (sc.ghost) this.drawGhost(sc)
+    for (const m of sc.marks ?? []) { const q = this.px(m.pos), g = this.g; for (const [c, w] of [['#14303b', 6], ['#e0a100', 3]] as const) { g.beginPath(); g.arc(q.x, q.y, m.r * this.k, 0, 7); g.strokeStyle = c; g.lineWidth = w; g.stroke() } }
+    const th = sc.ghost?.pinned ? sc.ghost.threats : undefined
+    if (th) for (const u of sc.state.units) { const c = th.charge.find(x => x.id === u.id); if ((c || th.shoot.includes(u.id)) && onTable(u)) { const q = this.px(center(u)); this.chip(q.x, q.y + 26, c ? `Carga ${Math.round(c.chance * 100)} %` : 'Le verá', '#3b1512', '#ffb3a8', 11) } }
     this.drawTargets(sc)
     if (sc.measure) this.drawMeasure(sc.measure)
     this.drawFx(now)

@@ -45,7 +45,9 @@ function hiss(at: number, len: number, f0: number, f1: number, q: number, peak: 
 function tone(at: number, f0: number, f1: number, len: number, peak: number, type: OscillatorType = 'triangle', out: AudioNode = rig!.sfx, attack = 0.004) {
   const o = rig!.c.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, at); o.frequency.exponentialRampToValueAtTime(f1, at + len); o.connect(env(at, len, peak, out, attack)); o.start(at); o.stop(at + len + 0.02)
 }
-export type Sound = 'tap' | 'move' | 'heavy' | 'dice' | 'shot' | 'cannon' | 'spray' | 'impact' | 'clash' | 'kill' | 'order' | 'phase' | 'round' | 'win' | 'error'
+export type Sound = 'tap' | 'move' | 'heavy' | 'dice' | 'shot' | 'cannon' | 'spray' | 'impact' | 'clash' | 'kill' | 'order' | 'phase' | 'round' | 'win' | 'error' | 'turn' | 'step'
+/** Vibración corta en móviles. Solo en momentos con peso: confirmar, golpear y fallar. */
+export function buzz(p: number | number[]) { if (store.settings.vibracion && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function' && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(p) }
 export function play(s: Sound) {
   if (!rig || !unlocked || !store.settings.sound || !store.settings.volume) return
   const t = rig.c.currentTime + 0.005
@@ -65,6 +67,8 @@ export function play(s: Sound) {
     case 'kill': tone(t, 200, 44, 0.5, 0.5); return hiss(t + 0.05, 0.4, 600, 110, 0.6, 0.4, 'lowpass', 0.4)
     case 'order': tone(t, 587, 587, 0.14, 0.17); return tone(t + 0.11, 880, 880, 0.26, 0.17)
     case 'phase': return bell(t, 440, 0.22)
+    case 'turn': tone(t, 440, 440, 0.12, 0.13, 'sine'); return tone(t + 0.1, 659.3, 659.3, 0.22, 0.13, 'sine')
+    case 'step': [523.3, 659.3, 784].forEach((f, i) => tone(t + i * 0.075, f, f, 0.2, 0.12)); return
     case 'round': bell(t, 293.7, 0.3); return bell(t + 0.42, 440, 0.24)
     case 'win': [293.7, 370, 440, 587.3].forEach((f, i) => bell(t + i * 0.17, f, 0.24)); return
   }

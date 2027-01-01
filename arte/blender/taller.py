@@ -101,7 +101,9 @@ class Sdf:
         return V.astype(np.float32) * vox + lo, faces
 
 class Taller:
-    def __init__(self, uid): self.uid, self.parts, self.aims, self.aim, self.alt = uid, [], [], -1, 0; self.rig = (FIJO, (0, 0, 0), (0, 0, 0), 0.); self.hip = .7; self.vox = .011
+    def __init__(self, uid): self.uid, self.parts, self.aims, self.aim, self.alt = uid, [], [], -1, 0; self.rig = (FIJO, (0, 0, 0), (0, 0, 0), 0.); self.hip = .7; self.vox = .011; self.boca = None; self.q = float(os.environ.get('DENSIDAD', 1))
+    # `q`: densidad de la pasada. 1 en las mallas de juego, más en la malla sin límite.
+    def _n(self, n, lo=3): return n if self.q == 1 else max(lo, int(round(n * self.q)))
     # ---- huesos
     def bone(self, i, a=(0, 0, 0), b=(0, 0, 0), w=0.): self.rig = (i, tuple(map(float, a)), tuple(map(float, b)), w); return self
     def still(self): return self.bone(FIJO)
@@ -130,13 +132,14 @@ class Taller:
         elif organic: new.shade_smooth()
         else: new.shade_smooth(); new.set_sharp_from_angle(angle=math.radians(angle))
         self.parts.append(dict(me=new, paint=m, rig=self.rig, aim=self.aim, alt=self.alt, hard=bool(bevel))); return self
-    def clay(self, m, s, vox=None): V, F = s.mesh(vox or self.vox); return self.mesh(m, V, F, organic=True)
+    def clay(self, m, s, vox=None): V, F = s.mesh((vox or self.vox) / self.q ** .55); return self.mesh(m, V, F, organic=True)
     # ---- piezas duras
     def box(self, m, size, at=(0, 0, 0), rot=(0, 0, 0), bevel=None, taper=1., seg=2):
         x, y, z = (s / 2 for s in size); q = taper; V = A(*[(sx * x * (q if sy > 0 else 1), sy * y, sz * z * (q if sy > 0 else 1)) for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]) @ euler(*rot).T + A(*at)
         return self.mesh(m, V, [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)], bevel=min(size) * .14 if bevel is None else bevel, seg=seg)
     def lathe(self, m, prof, at=(0, 0, 0), rot=(0, 0, 0), n=28, bevel=0., fn=None, axis=None):
         """Perfil (radio, altura) girado. `fn(ángulo, t)` escala el radio."""
+        if n > 10: n = self._n(n)  # los polígonos a propósito (tuercas, prismas) se respetan
         V, F, R = [], [], (euler(*rot) if axis is None else np.stack([frame(axis)[:, 0], unit(axis), np.cross(frame(axis)[:, 0], unit(axis))], 1)); k = len(prof)
         for j, (r, y) in enumerate(prof):
             for i in range(n): a = i / n * 2 * math.pi; q = max(r, 1e-4) * (fn(a, j / max(1, k - 1)) if fn else 1); V.append((math.cos(a) * q, y, math.sin(a) * q))
@@ -146,9 +149,9 @@ class Taller:
         return self.mesh(m, A(*V) @ R.T + A(*at), F, bevel=bevel)
     def rod(self, m, a, b, r1, r2=None, n=16, bevel=None):
         r2 = r1 if r2 is None else r2; L = float(np.linalg.norm(A(*b) - A(*a))); e = min(r1, r2, L) * .22 if bevel is None else bevel
-        return self.lathe(m, [(r1 - e, 0), (r1, e), (r2, L - e), (r2 - e, L)] if e else [(r1, 0), (r2, L)], a, n=n, axis=A(*b) - A(*a))
+        return self.lathe(m, [(r1 - e, 0), (r1, e), (r2, L - e), (r2 - e, L)] if e else [(r1, 0), (r2, L)], a, n=n if self.q == 1 else max(11, n), axis=A(*b) - A(*a))
     def tube(self, m, pts, r, n=10, steps=None, close=True):
-        rs = r if isinstance(r, (list, tuple)) else [r]; k = steps or max(6, len(pts) * 6); c = curve(pts, k); rad = np.interp(np.linspace(0, 1, k), np.linspace(0, 1, len(rs)), rs); V, F = [], []; X = frame(c[1] - c[0])[:, 0]
+        rs = r if isinstance(r, (list, tuple)) else [r]; k = self._n(steps or max(6, len(pts) * 6)); n = self._n(n, 6); c = curve(pts, k); rad = np.interp(np.linspace(0, 1, k), np.linspace(0, 1, len(rs)), rs); V, F = [], []; X = frame(c[1] - c[0])[:, 0]
         for j in range(k):
             t = unit(c[min(k - 1, j + 1)] - c[max(0, j - 1)]); X = unit(X - t * float(X @ t)); Y = np.cross(t, X)
             for i in range(n): a = i / n * 2 * math.pi; V.append(c[j] + (X * math.cos(a) + Y * math.sin(a)) * rad[j])
@@ -156,6 +159,7 @@ class Taller:
             for i in range(n): p, q = j * n + i, j * n + (i + 1) % n; F.append((p, q, q + n, p + n))
         return self.mesh(m, V, F + [tuple(range(n - 1, -1, -1)), tuple(range((k - 1) * n, k * n))])
     def ring(self, m, R0, r, at=(0, 0, 0), axis=(0, 1, 0), n=32, k=8, arc=2 * math.pi, start=0.):
+        n, k = self._n(n), self._n(k)
         B = frame(axis); V, F = [], []; full = arc > 6.28; N = n if full else n + 1
         for i in range(N):
             a = start + i / n * arc; d = B[:, 0] * math.cos(a) + B[:, 1] * math.sin(a)
@@ -165,7 +169,7 @@ class Taller:
         if not full: F += [tuple(range(k)), tuple(range(n * k + k - 1, n * k - 1, -1))]
         return self.mesh(m, V, F)
     def ball(self, m, r, at=(0, 0, 0), rot=(0, 0, 0), n=20):
-        r = A(r, r, r) if np.isscalar(r) else A(*r); k = n // 2; V, F = [], []
+        r = A(r, r, r) if np.isscalar(r) else A(*r); n = self._n(n); k = n // 2; V, F = [], []
         for j in range(k + 1):
             for i in range(n): a, b = i / n * 2 * math.pi, j / k * math.pi; V.append((math.cos(a) * math.sin(b), -math.cos(b), math.sin(a) * math.sin(b)))
         for j in range(k):
@@ -179,17 +183,18 @@ class Taller:
         return self.mesh(m, V @ euler(*rot).T + A(*at), F, bevel=th * .28 if bevel is None else bevel)
     def sheet(self, m, fn, nu, nv, th=.02, closed=False, sub=0, bevel=0.):
         """Superficie paramétrica con grosor: fn(u, v) → punto, u y v de 0 a 1."""
+        if nu > 1 and nv != 30: nu, nv = self._n(nu, 1), self._n(nv, 1)
         V = [fn(i / nu, j / nv) for j in range(nv + 1) for i in range(nu if closed else nu + 1)]; w = nu if closed else nu + 1
         F = [(j * w + i, j * w + (i + 1) % w, (j + 1) * w + (i + 1) % w, (j + 1) * w + i) for j in range(nv) for i in range(nu)]
         return self.mesh(m, V, F, thick=th, sub=sub, bevel=bevel, angle=50)
     def rivets(self, m, pts, r=.018, normal=None):
         """Remaches: medias esferas de pocas caras. Todos en una pieza."""
-        V, F = [], []
+        V, F = [], []; K = self._n(7)
         for i, p in enumerate(pts):
             B = frame(normal[i] if isinstance(normal, list) else normal if normal is not None else (1, 0, 0)); o = len(V)
             for rr, hh in ((1, -.2), (.86, .42), (.45, .72)):
-                for j in range(7): a = j / 7 * 6.2832; V.append(A(*p) + (B[:, 0] * math.cos(a) + B[:, 1] * math.sin(a)) * r * rr + B[:, 2] * r * hh)
-            F += [(o + q * 7 + j, o + q * 7 + (j + 1) % 7, o + q * 7 + 7 + (j + 1) % 7, o + q * 7 + 7 + j) for q in (0, 1) for j in range(7)] + [tuple(range(o + 14, o + 21))]
+                for j in range(K): a = j / K * 6.2832; V.append(A(*p) + (B[:, 0] * math.cos(a) + B[:, 1] * math.sin(a)) * r * rr + B[:, 2] * r * hh)
+            F += [(o + q * K + j, o + q * K + (j + 1) % K, o + q * K + K + (j + 1) % K, o + q * K + K + j) for q in (0, 1) for j in range(K)] + [tuple(range(o + 2 * K, o + 3 * K))]
         return self.mesh(m, V, F) if len(V) else self
 
     # ---- salida
@@ -208,7 +213,9 @@ class Taller:
             if not p.get('hard'): me.shade_smooth()
             me.set_sharp_from_angle(angle=math.radians(48 if ratio > .3 else 60))
         me.calc_loop_triangles(); return me
-    def export(self, folder, targets=(42000, 17000, 6500, 2200), mins=(0, .016, .04, .085)):
+    def export(self, folder, targets=(42000, 17000, 6500, 2200), mins=(0, .016, .04, .085), raw=None):
+        """Con `raw` (triángulos) escribe solo la malla sin límite, `<id>.uhd.bin`."""
+        if raw: targets, mins = (raw,), (0,)
         import random; random.seed(7); tree = self._tree(); total = self.total(); dirs = []
         for i in range(40): z = 1 - (i + .5) / 40; a = i * 2.39996; r = math.sqrt(1 - z * z); dirs.append((math.cos(a) * r, math.sin(a) * r, z))
         paints, out, stats = [], {0: [], 1: []}, []; blobs = {0: bytearray(), 1: bytearray()}
@@ -248,8 +255,8 @@ class Taller:
                 out[f].append(dict(l=l, p=pi, b=bi, a=a, j=b, m=aim, t=alt, v=len(blobs[f]), n=len(v), i=len(blobs[f]) + len(vb), k=len(i))); blobs[f] += vb + ib
             stats.append(tris)
         os.makedirs(folder, exist_ok=True); sizes = []
-        for f, name in ((0, f'{self.uid}.hd.bin'), (1, f'{self.uid}.bin')):
-            head = json.dumps(dict(paints=paints, aims=self.aims, groups=out[f]), separators=(',', ':')).encode(); head += b' ' * (-len(head) % 4); data = gzip.compress(struct.pack('<I', len(head)) + head + bytes(blobs[f]), 9, mtime=0); open(os.path.join(folder, name), 'wb').write(data); sizes.append(len(data) // 1024)
+        for f, name in ((0, f'{self.uid}.uhd.bin'),) if raw else ((0, f'{self.uid}.hd.bin'), (1, f'{self.uid}.bin')):
+            head = json.dumps(dict(paints=paints, aims=self.aims, groups=out[f], **({'boca': self.boca} if self.boca else {})), separators=(',', ':')).encode(); head += b' ' * (-len(head) % 4); data = gzip.compress(struct.pack('<I', len(head)) + head + bytes(blobs[f]), 9, mtime=0); open(os.path.join(folder, name), 'wb').write(data); sizes.append(len(data) // 1024)
         print(f'{self.uid}: bruto {total}, triángulos {stats}, KB {sizes}', flush=True)
 
 def render(models, path, w=560, h=700):

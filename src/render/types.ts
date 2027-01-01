@@ -18,6 +18,8 @@ export interface BoardScene {
   /** Esquema de color de cada bando. La carta 2D lo ignora. */
   livery?: [string, string]
   vision?: VisionField | null
+  /** Puntos que señala el tutorial. */
+  marks?: { pos: Vec; r: number }[]
   /** Enemigos vistos desde la unidad activa en el visor. */
   sights?: SightLine[]
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChargeEvent, Session, TargetInfo, VolleyEvent } from '../app/session'
 import { orderBlock, ordersFor, projectedScore, reserveBlock, MANDATE_CAP, RESERVE_FROM, RESERVE_LAST } from '../engine/game'
 import { ability, center, controller, defOf, effectsOf, factionOf, isBroken, isEngaged, onTable, tide, weaponOf } from '../engine/query'
@@ -15,18 +15,22 @@ import { Abilities, Stats, WeaponTable } from './parts'
 import { play } from '../app/audio'
 import type { SightLine } from '../engine/vision'
 import { EyesHud, SightList } from './EyesHud'
+import type { Tutorial } from '../app/tutorial'
+import { Coach } from './Coach'
 import { GraphicsPanel } from './Graphics'
+import { HelpPanel } from './Help'
 import { InspectButton } from './Inspect'
 import { useVision } from './useVision'
 import { Slider } from './Options'
 import { TideTable } from './Setup'
 
-type Panel = 'registro' | 'marcador' | 'sonido' | 'graficos' | null
-const PANEL_NAME = { registro: 'Registro', marcador: 'Marcador', sonido: 'Sonido', graficos: 'Gráficos' }
-export function Battle({ session }: { session: Session }) {
+type Panel = 'registro' | 'marcador' | 'sonido' | 'graficos' | 'ayuda' | null
+const PANEL_NAME = { registro: 'Registro', marcador: 'Marcador', sonido: 'Sonido', graficos: 'Gráficos', ayuda: 'Controles' }
+export function Battle({ session, tutorial: t }: { session: Session; tutorial?: Tutorial }) {
   const s = useSession(session), wide = useMedia('(min-width: 1000px)'), api = useRef<BoardRenderer | null>(null)
   const [panel, setPanel] = useState<Panel>(null), [unitOpen, setUnitOpen] = useState(false)
   const top = useRef<HTMLElement>(null), dock = useRef<HTMLElement>(null), [inset, setInset] = useState({ top: 60, bottom: 120, left: 0, right: 0 })
+  const [coachH, setCoachH] = useState(0)
   const g = s.state, sel = s.selected, st = useStore(), flat = st.settings.graphics === 'carta'
   const [eyes, setEyes] = useState<string | null>(null), [vision, setVision] = useState(false)
   const alive = (id: string | null) => !!id && g.units.some(u => u.id === id && onTable(u)), watcher = eyes && alive(eyes) ? eyes : null
@@ -35,6 +39,21 @@ export function Battle({ session }: { session: Session }) {
   useEffect(() => { if (eyes && (!alive(eyes) || g.phase === 'fin' || flat)) setEyes(null) }, [s.version, flat])
   const enterEyes = () => { if (watcher) return setEyes(null); const u = sel && onTable(sel) ? sel : g.units.find(x => x.owner === g.active && onTable(x)); if (u) { setEyes(u.id); setUnitOpen(false) } }
   useEffect(() => { session.start(); return () => session.stop() }, [session])
+  // El tutorial se entera de lo que pasa fuera del motor: cámara, campo de visión y vista subjetiva.
+  const lesson = t?.i
+  useEffect(() => { if (t) { t.flat = flat; if (flat && t.step.only3d) t.begin(t.i) } }, [flat])
+  useEffect(() => { if (t && vision) t.notify('vision') }, [vision, lesson])
+  useEffect(() => { if (t) t.notify(watcher ? 'ojos' : 'mesa') }, [watcher, lesson])
+  useEffect(() => { if (!t) return; if (t.step.start && t.step.id !== 'vision') { setVision(false); setEyes(null) } setUnitOpen(false); const m = t.step.marks?.(t.session.state); if (!wide) api.current?.fit(); else if (m?.length) api.current?.focus(m[0].pos) }, [lesson])
+  const marks = useMemo(() => (t && !t.passed ? t.step.marks?.(g) : undefined), [lesson, t?.passed, g])
+  // Flechas: la cámara se desliza mientras se mantienen pulsadas.
+  useEffect(() => {
+    const held = new Set<string>(); let raf = 0
+    const loop = () => { const k = 15, x = (held.has('ArrowLeft') ? k : 0) - (held.has('ArrowRight') ? k : 0), y = (held.has('ArrowUp') ? k : 0) - (held.has('ArrowDown') ? k : 0); if (x || y) api.current?.pan(x, y); raf = held.size ? requestAnimationFrame(loop) : 0 }
+    const dn = (e: KeyboardEvent) => { if (!e.key.startsWith('Arrow') || /INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName) || (e.target as HTMLElement).closest?.('[role=radiogroup], dialog')) return; e.preventDefault(); held.add(e.key); t?.notify('camara'); if (!raf) raf = requestAnimationFrame(loop) }
+    const up = (e: KeyboardEvent) => held.delete(e.key), off = () => held.clear()
+    addEventListener('keydown', dn); addEventListener('keyup', up); addEventListener('blur', off); return () => { removeEventListener('keydown', dn); removeEventListener('keyup', up); removeEventListener('blur', off); cancelAnimationFrame(raf) }
+  }, [t])
   // La cámara acompaña a la IA cuando actúa fuera de la vista.
   useEffect(() => session.onFx((ev, before, after) => {
     if (!before.players[before.active].ai) return
@@ -43,15 +62,19 @@ export function Battle({ session }: { session: Session }) {
   useEffect(() => { if (import.meta.env.DEV) (window as unknown as { __session: Session }).__session = session }, [session])
   useEffect(() => {
     // El tablero se encaja en el hueco libre. La barra inferior reserva una altura fija para no dar saltos.
-    const f = () => setInset({ top: (top.current?.offsetHeight ?? 0) + (wide ? 0 : 50), bottom: wide ? 150 : 200, left: wide ? 338 : 0, right: wide ? 62 : 0 })
+    const f = () => setInset({ top: (top.current?.offsetHeight ?? 0) + (wide ? 0 : 50 + (coachH ? coachH + 10 : 0)), bottom: wide ? 150 : 200, left: wide ? 338 : 0, right: wide ? (t ? 412 : 62) : 0 })
     const ro = new ResizeObserver(f); if (top.current) ro.observe(top.current); f(); return () => ro.disconnect()
-  }, [wide])
+  }, [wide, !!t, coachH])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (/INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName) || e.ctrlKey && e.key !== 'z' || e.metaKey || e.altKey) return
       const onBtn = (e.target as HTMLElement).tagName === 'BUTTON'
       const k = e.key.toLowerCase()
       if (k === 'escape') { if (watcher) setEyes(null); else s.cancel() }
+      else if (k === '?') setPanel(p => (p === 'ayuda' ? null : 'ayuda'))
+      else if (k === ' ' && !onBtn) { if (s.thinking) { e.preventDefault(); s.hurry() } else return }
+      else if (/^[1-9]$/.test(k)) { const u = s.aimAt(Number(k) - 1); if (u) api.current?.focus(center(u)) }
+      else if (k === 't') { const u = s.aimAt(e.shiftKey ? -1 : 1, true); if (u) api.current?.focus(center(u)) }
       else if (k === 'l') setVision(v => !v)
       else if (k === 'o' && !flat) enterEyes()
       else if (k === 'enter' && !onBtn) s.confirm()
@@ -77,7 +100,8 @@ export function Battle({ session }: { session: Session }) {
   const showUnit = sel && (wide || unitOpen)
   return (
     <main className="battle" data-phase={g.phase} data-eyes={!!watcher} data-hud={flat ? 'carta' : 'noche'}>
-      <BoardCanvas session={s} inset={inset} api={api} vision={vision && !watcher ? sight.field : null} sights={sight.report} eyes={watcher} />
+      <BoardCanvas session={s} inset={inset} api={api} vision={vision && !watcher ? sight.field : null} sights={sight.report} eyes={watcher} marks={marks} onCamera={t && (() => t.notify('camara'))} />
+      <i className="blink" key={watcher ?? 'mesa'} aria-hidden="true" />
       {watcher && <EyesHud s={s} id={watcher} api={api} report={sight.report} onExit={() => setEyes(null)} onTop={() => { setEyes(null); api.current?.toggleTop() }} />}
       <header className="topbar" ref={top}>
         <Score s={s} p={0} onOpen={() => setPanel(panel === 'marcador' ? null : 'marcador')} />
@@ -88,15 +112,16 @@ export function Battle({ session }: { session: Session }) {
         <Score s={s} p={1} onOpen={() => setPanel(panel === 'marcador' ? null : 'marcador')} />
       </header>
       <div className="tools" role="toolbar" aria-label="Herramientas">
-        <Tool icon="menu" label="Salir al menú. La partida se guarda" onClick={() => go('')} />
-        <Tool icon="regla" label="Medir (M)" on={s.measuring} onClick={toggleMeasure} />
+        <Tool icon="menu" label={t ? 'Salir del tutorial' : 'Salir al menú. La partida se guarda'} onClick={() => go('')} />
+        <Tool id="medir" icon="regla" label="Medir (M)" on={s.measuring} onClick={toggleMeasure} />
         <Tool icon="encajar" label="Ver todo el tablero (F)" onClick={() => api.current?.fit()} />
         {st.settings.graphics !== 'carta' && <Tool icon="camara" label="Vista cenital (V)" onClick={() => api.current?.toggleTop()} />}
-        <Tool icon="ojo" label="Campo de visión (L)" on={vision} onClick={() => { if (!vision && !s.selectedId) s.say('Elige una unidad para ver su campo de visión'); setVision(!vision) }} />
-        {!flat && <Tool icon="visor" label="Ojos de la unidad (O)" on={!!watcher} onClick={enterEyes} />}
+        <Tool id="vision" icon="ojo" label="Campo de visión (L)" on={vision} onClick={() => { if (!vision && !s.selectedId) s.say('Elige una unidad para ver su campo de visión'); setVision(!vision) }} />
+        {!flat && <Tool id="ojos" icon="visor" label="Ojos de la unidad (O)" on={!!watcher} onClick={enterEyes} />}
         <Tool icon="registro" label="Registro de combate" on={panel === 'registro'} onClick={() => setPanel(panel === 'registro' ? null : 'registro')} />
         <Tool icon="grafica" label="Gráficos y diagnóstico (G)" on={panel === 'graficos'} onClick={() => setPanel(panel === 'graficos' ? null : 'graficos')} />
         <Tool icon={st.settings.sound ? 'audio' : 'mudo'} label="Sonido (S silencia)" on={panel === 'sonido'} onClick={() => setPanel(panel === 'sonido' ? null : 'sonido')} />
+        <Tool icon="ayuda" label="Controles y tutorial (?)" on={panel === 'ayuda'} onClick={() => setPanel(panel === 'ayuda' ? null : 'ayuda')} />
       </div>
       <PhaseBanner s={s} />
       <div className="left-col">
@@ -104,18 +129,20 @@ export function Battle({ session }: { session: Session }) {
       {wide && !showUnit && s.tray.length > 0 && <DiceTray key={g.logN} s={s} />}
       {showUnit && <aside className="unit-panel" aria-label="Unidad seleccionada"><UnitPanel s={s} u={sel} report={vision ? sight.report : []} onPick={id => { const u = g.units.find(x => x.id === id); if (u) api.current?.focus(center(u), true) }} onEyes={flat || !onTable(sel) ? undefined : enterEyes} onClose={() => (wide ? s.select(g.phase === 'despliegue' ? s.selectedId : null) : setUnitOpen(false))} /></aside>}
       </div>
-      {panel && <aside className="side-panel" aria-label={PANEL_NAME[panel]}><header><h2>{PANEL_NAME[panel]}</h2><button className="icon-btn" aria-label="Cerrar" onClick={() => setPanel(null)}><Icon n="cerrar" /></button></header>{panel === 'registro' ? <Log s={s} /> : panel === 'marcador' ? <Scoreboard s={s} /> : panel === 'graficos' ? <GraphicsPanel api={api} /> : <SoundPanel />}</aside>}
+      {panel && <aside className="side-panel" aria-label={PANEL_NAME[panel]}><header><h2>{PANEL_NAME[panel]}</h2><button className="icon-btn" aria-label="Cerrar" onClick={() => setPanel(null)}><Icon n="cerrar" /></button></header>{panel === 'registro' ? <Log s={s} /> : panel === 'marcador' ? <Scoreboard s={s} /> : panel === 'graficos' ? <GraphicsPanel api={api} /> : panel === 'ayuda' ? <HelpPanel inTutorial={!!t} /> : <SoundPanel />}</aside>}
       <section className="dock" ref={dock}>
         {!wide && s.tray.length > 0 && !unitOpen && <DiceTray key={g.logN} s={s} />}
-        {s.myTurn && <Roster s={s} onPick={u => { s.select(u.id); if (onTable(u)) api.current?.focus(center(u), true) }} />}
+        {s.myTurn && s.ranked().length > 0 && <Targets s={s} onPick={u => api.current?.focus(center(u))} />}
+        {s.myTurn && !s.ranked().length && !s.ghost?.pinned && <Roster s={s} onPick={u => { s.select(u.id); if (onTable(u)) api.current?.focus(center(u), true) }} />}
         <Dock s={s} wide={wide} unitOpen={unitOpen} onUnit={() => setUnitOpen(!unitOpen)} />
       </section>
       <Notice s={s} />
+      {t && !panel && <Coach t={t} onHeight={setCoachH} />}
       {g.phase === 'fin' && <Result s={s} />}
     </main>
   )
 }
-const Tool = ({ icon, label, on, onClick }: { icon: IconName; label: string; on?: boolean; onClick: () => void }) => <button className="icon-btn" aria-label={label} title={label} aria-pressed={on} onClick={onClick}><Icon n={icon} /></button>
+const Tool = ({ id, icon, label, on, onClick }: { id?: string; icon: IconName; label: string; on?: boolean; onClick: () => void }) => <button className="icon-btn" data-tool={id} aria-label={label} title={label} aria-pressed={on} onClick={onClick}><Icon n={icon} /></button>
 
 function Score({ s, p, onOpen }: { s: Session; p: PlayerId; onOpen: () => void }) {
   const g = s.state, pl = g.players[p], f = factionOf(g, p), on = g.active === p && g.phase !== 'fin'
@@ -160,9 +187,9 @@ function Orders({ s, u }: { s: Session; u: Unit }) {
 function Dock({ s, wide, unitOpen, onUnit }: { s: Session; wide: boolean; unitOpen: boolean; onUnit: () => void }) {
   const g = s.state, u = s.acting, info = s.targetInfo(), left = s.pending.length
   if (g.phase === 'fin') return null
-  const undo = s.humans > 0 && <button className="btn icon" disabled={!s.canUndo} onClick={() => s.undo()} title="Deshacer (Z). Posible mientras no se hayan tirado dados"><Icon n="deshacer" />{wide && 'Deshacer'}</button>
+  const undo = s.humans > 0 && <button className="btn icon" data-act="deshacer" disabled={!s.canUndo} onClick={() => s.undo()} aria-label={s.canUndo ? `Deshacer ${s.undoLabel}` : 'Deshacer'} title={s.canUndo ? `Deshacer ${s.undoLabel} (Z)` : 'Deshacer (Z). Posible mientras no se hayan tirado dados'}><Icon n="deshacer" />{wide && 'Deshacer'}</button>
   const chip = s.selected && !wide && <button className="unit-chip" aria-expanded={unitOpen} onClick={onUnit}><span className={`dot side-${s.selected.owner}`} />{s.selected.name}<Icon n="abajo" s={18} /></button>
-  if (!s.myTurn) return <div className="dock-bar"><p className="prompt">{s.humans === 0 ? 'Partida entre máquinas' : `${g.players[g.active].name} decide…`}</p>{chip}{undo}</div>
+  if (!s.myTurn) return <div className="dock-bar"><p className="prompt">{s.humans === 0 ? 'Partida entre máquinas' : `${g.players[g.active].name} decide…`}</p>{s.humans > 0 && <button className="btn" disabled={s.hurried} title="Espacio" onClick={() => s.hurry()}><Icon n="rapido" />Acelerar</button>}{chip}{undo}</div>
   if (s.askEnd) return <div className="dock-bar ask" role="alertdialog" aria-label="Terminar fase"><p className="prompt"><Icon n="aviso" /> {left === 1 ? 'Queda 1 unidad' : `Quedan ${left} unidades`} sin actuar: {s.pending.slice(0, 3).map(x => x.name).join(', ')}{left > 3 ? '…' : '.'}</p><button className="btn" onClick={() => s.cancel()}>Seguir</button><button className="btn primary" onClick={() => s.endPhase(true)}>Terminar igualmente</button></div>
   const forms = u && u.figures.length > 1 && (g.phase === 'maniobra' || g.phase === 'despliegue') && (
     <div className="forms" role="radiogroup" aria-label="Formación">{(['grupo', 'linea', 'columna'] as const).map(f => <button key={f} role="radio" aria-checked={s.formation === f} title={`Formación en ${f === 'linea' ? 'línea' : f}`} aria-label={`Formación en ${f === 'linea' ? 'línea' : f}`} onClick={() => s.setFormation(f)}><Icon n={f} s={22} /></button>)}</div>)
@@ -171,23 +198,45 @@ function Dock({ s, wide, unitOpen, onUnit }: { s: Session; wide: boolean; unitOp
   if (g.phase === 'despliegue') { text = u ? `Coloca ${u.name} en tu zona. ${left === 1 ? 'Es la última.' : `Faltan ${left}.`}` : ''; if (gh?.pinned) go1 = { label: 'Desplegar aquí' } }
   else if (u?.reserve) { text = gh?.pinned ? `${u.name} entrará por aquí.` : `${u.name} está en reserva. Toca la franja marcada para que entre.${g.round === RESERVE_LAST ? ' Es su última ronda.' : ''}`; if (gh?.pinned) go1 = { label: 'Entrar aquí' } }
   else if (!u) text = s.selected ? (s.selected.owner === g.active ? 'Esta unidad ya no puede actuar en esta fase.' : 'Unidad enemiga. Elige una de las tuyas para actuar.') : left === 1 ? 'Te toca. Te queda una unidad, marcada en dorado.' : `Te toca. Elige una de tus ${left} unidades marcadas en dorado.`
-  else if (g.phase === 'maniobra') { text = gh?.pinned ? `${gh.plan!.cost.toFixed(1)}″. ${gh.targets.length ? `Desde ahí verá a ${gh.targets.length} ${gh.targets.length === 1 ? 'objetivo' : 'objetivos'}.` : 'Desde ahí no tendrá objetivos.'}` : 'Toca un destino o arrastra la unidad. Línea continua, avanzar; discontinua, correr.'; if (gh?.pinned) go1 = { label: gh.plan!.runs ? 'Correr' : 'Avanzar' } }
+  else if (g.phase === 'maniobra') { text = gh?.pinned ? '' : 'Toca un destino o arrastra la unidad. Línea continua, avanzar; discontinua, correr.'; if (gh?.pinned) go1 = { label: gh.plan!.runs ? 'Correr' : 'Avanzar' } }
   else if (!info) text = g.focus ? 'Le quedan armas por disparar. Elige otro objetivo o termina.' : g.phase === 'fuego' ? 'Toca un enemigo señalado para ver la previsión.' : isEngaged(g, u) ? 'Toca al enemigo con el que está trabada.' : 'Toca un enemigo para cargar. El porcentaje es la opción de llegar.'
   return (
     <>
       {!wide && info && u && <ForecastBox s={s} info={info} />}
       {gh?.pinned && gh.warnings.length > 0 && <ul className="warnings">{gh.warnings.map(w => <li key={w}><Icon n="aviso" s={16} />{w}</li>)}</ul>}
+      {g.phase === 'maniobra' && gh?.pinned && gh.plan && <MoveFacts s={s} gh={gh} />}
       <div className="dock-bar">
         {chip}{text && <p className="prompt">{text}</p>}{forms}
         {go1 && <button className="btn primary" onClick={() => s.confirm()}>{go1.label}</button>}
         {info && <button className="btn primary" onClick={() => s.confirm()}>{info.kind === 'fuego' ? 'Disparar' : info.kind === 'carga' ? 'Cargar' : 'Luchar'}</button>}
-        {u && g.phase !== 'despliegue' && !go1 && !info && <button className="btn" onClick={() => s.hold()} title="H">{u.reserve ? 'Esperar' : g.phase === 'maniobra' ? 'Mantener' : g.focus ? 'Terminar' : 'Pasar unidad'}</button>}
+        {u && g.phase !== 'despliegue' && !go1 && !info && <button className="btn" data-act="mantener" onClick={() => s.hold()} title="H">{u.reserve ? 'Esperar' : g.phase === 'maniobra' ? 'Mantener' : g.focus ? 'Terminar' : 'Pasar unidad'}</button>}
         {!u && g.phase !== 'despliegue' && <button className="btn primary" onClick={() => s.cycle()} title="N">Siguiente unidad</button>}
         {undo}
         {g.phase === 'despliegue' && u && <button className="btn" disabled={!!reserveBlock(g, u)} title={reserveBlock(g, u) ?? `Entra en la ronda ${RESERVE_FROM} o ${RESERVE_LAST}`} onClick={() => s.reserve()}>Reserva</button>}
-        {g.phase === 'despliegue' ? <button className="btn" onClick={() => s.act({ t: 'autoDeploy' })}>Colocar todo</button> : <button className="btn" onClick={() => s.endPhase()} title="E">Fin de fase</button>}
+        {g.phase === 'despliegue' ? <button className="btn" data-act="colocar" onClick={() => s.act({ t: 'autoDeploy' })}>Colocar todo</button> : <button className="btn" data-act="fin" onClick={() => s.endPhase()} title="E">Fin de fase</button>}
       </div>
     </>
+  )
+}
+/** Consecuencias del movimiento, antes de confirmarlo: coste, blancos y quién podrá responder. */
+function MoveFacts({ s, gh }: { s: Session; gh: NonNullable<Session['ghost']> }) {
+  const th = gh.threats, name = (id: string) => s.state.units.find(u => u.id === id)?.name ?? '', best = th?.charge[0], n = th?.shoot.length ?? 0, all = n > 0 && th!.covered.length === n
+  return (
+    <ul className="facts" role="status" aria-label="Qué pasa si mueve aquí">
+      <li><Icon n="regla" s={18} /><b>{gh.plan!.cost.toFixed(1)}″</b>{gh.plan!.runs ? 'corriendo' : 'avanzando'}</li>
+      <li data-tone={gh.targets.length ? 'bien' : undefined} title={gh.targets.map(name).join(', ')}><Icon n="diana" s={18} /><b>{gh.targets.length}</b>{gh.targets.length === 1 ? 'objetivo a tiro' : 'objetivos a tiro'}</li>
+      {th && <li data-tone={n ? (all ? 'medio' : 'mal') : 'bien'} title={th.shoot.map(name).join(', ')}><Icon n="ojo" s={18} />{n ? <><b>{n}</b>{n === 1 ? 'podrá dispararle' : 'podrán dispararle'}{all && ', a cubierto'}</> : 'Nadie podrá dispararle'}</li>}
+      {best && <li data-tone={best.chance > 0.5 ? 'mal' : 'medio'} title={th!.charge.map(c => `${name(c.id)}: ${pct(c.chance)}`).join(', ')}><Icon n="aviso" s={18} /><b>{pct(best.chance)}</b>de que le carguen</li>}
+    </ul>
+  )
+}
+/** Objetivos de la unidad activa, del más rentable al menos. Sustituye a la tira de unidades mientras hay que elegir blanco. */
+function Targets({ s, onPick }: { s: Session; onPick: (u: Unit) => void }) {
+  return (
+    <div className="targets" role="radiogroup" aria-label="Objetivos, del más rentable al menos">{s.ranked().slice(0, 9).map((t, i) => {
+      const hp = t.unit.figures.reduce((n, f) => n + f.hp, 0), k = Math.min(1, t.dmg / hp)
+      return <button key={t.unit.id} role="radio" aria-checked={t.unit.id === s.targetId} title={`Tecla ${i + 1}`} onClick={() => { const u = s.aimAt(i); if (u) onPick(u) }}><kbd>{i + 1}</kbd><b>{plain(t.unit.name)}</b><span>{t.chance !== undefined && <em>{pct(t.chance)} llegar</em>}{t.dmg < 1 ? 'menos de 1' : Math.round(t.dmg)} de daño</span><i style={{ width: `${k * 100}%` }} /></button>
+    })}</div>
   )
 }
 const pct = (n: number) => `${Math.round(n * 100)} %`

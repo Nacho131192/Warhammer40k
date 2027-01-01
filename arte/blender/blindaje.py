@@ -25,6 +25,50 @@ def hombrera_mayor(t, b, side, m, trim=brass, k=1., lames=3, grip=False, rays=Tr
     if rays:
         o = dome(mid, .3); n = unit(o - c); F = frame(n); t.lathe(trim, [(.03 * k, -.006), (.042 * k, .008), (.034 * k, .018), (.02 * k, .012), (0, .012)], tuple(o), axis=tuple(n), n=22)
         for i in range(8): a = i * .7854; d = F[:, 0] * math.cos(a) + F[:, 1] * math.sin(a); L = (.05 if i % 2 else .034) * k; t.rod(trim, tuple(o + d * .05 * k + n * .004), tuple(o + d * (.05 * k + L) - n * .012 * k), .0085 * k, .004 * k, 8)
+    if rays:
+        # Filigrana: volutas en relieve a los lados del emblema
+        for s in (1, -1):
+            for k0, sz in ((.1, .085), (.2, .06)):
+                P_ = [dome(mid + s * (k0 + math.cos(a) * sz * (1 - a / 9)), .36 + math.sin(a) * sz * 2.6 * (1 - a / 9)) for a in np.linspace(0, 7.2, 22)]; P_ = [p + unit(p - c) * .0145 for p in P_]; t.tube(trim, P_, [.0055, .0045, .002], 6, 44)
+            t.ball(trim, .008, tuple((lambda p: p + unit(p - c) * .015)(dome(mid + s * .1, .36))), n=10)
+    else:
+        # Galga soldada, tornillos allen y franjas de aviso
+        for s in (1, -1):
+            o = dome(mid + s * .15, .34); n = unit(o - c); t.lathe(steel, [(.02, .004), (.021, .02), (.012, .021), (.011, .015), (0, .015)], tuple(o), axis=tuple(n), n=6)
+        for i in range(4): a0 = mid - .07 + i * .04; t.tube(tar, [dome(a0 + .012 * k, .26 + .05 * k) + unit(dome(a0, .3) - c) * .011 for k in range(4)], .0085, 6)
+    return t
+def relieve(t, m, polys, o, n, s=1., th=.012, up=(0, 1, 0), roll=0.):
+    """Figuras planas en relieve sobre una superficie: cada una es una lista de puntos (x, y) y, si acaso, su grosor."""
+    o, n = A(*o), unit(n); x = unit(np.cross(up, n)); y = np.cross(n, x); c, k = math.cos(roll), math.sin(roll); x, y = x * c + y * k, y * c - x * k
+    for p in polys:
+        h = th
+        if isinstance(p, tuple) and isinstance(p[1], float): p, h = p
+        P_ = [o + (x * a + y * b_) * s for a, b_ in p]; N = len(P_); t.mesh(m, [q - n * .004 for q in P_] + [q + n * h * s for q in P_], [tuple(range(N - 1, -1, -1)), tuple(range(N, 2 * N))] + [(i, (i + 1) % N, N + (i + 1) % N, N + i) for i in range(N)], bevel=h * s * .3)
+    return t
+_disco = lambda cx, cy, r, n=18: [(cx + math.cos(a) * r, cy + math.sin(a) * r) for a in np.linspace(0, 2 * math.pi, n + 1)[:-1]]
+def _rayo(a, r0, r1, w): d, e = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a)); return [(d[0] * r0 + e[0] * w, d[1] * r0 + e[1] * w), (d[0] * r0 - e[0] * w, d[1] * r0 - e[1] * w), (d[0] * r1, d[1] * r1)]
+def blason_faro(t, o, n, s=.1, m=brass, back=copper):
+    """Emblema de la Orden: torre, linterna y siete rayos dentro de un aro."""
+    t.ring(m, s * 1.02, s * .07, o, n, 44, 7); relieve(t, back, [(_disco(0, 0, 1., 30), .05)], o, n, s)
+    relieve(t, m, [([(-.3, -.78), (.3, -.78), (.17, .12), (-.17, .12)], .17), ([(-.4, -.86), (.4, -.86), (.36, -.74), (-.36, -.74)], .24), ([(-.25, .12), (.25, .12), (.25, .2), (-.25, .2)], .26), ([(-.22, .42), (.22, .42), (0, .6)], .24)], o, n, s); relieve(t, glassy, [([(-.13, .2), (.13, .2), (.13, .42), (-.13, .42)], .2)], o, n, s); relieve(t, back, [([(-.24 + .02 * i, -.55 + i * .26), (.24 - .02 * i, -.55 + i * .26), (.235 - .02 * i, -.49 + i * .26), (-.235 + .02 * i, -.49 + i * .26)], .21) for i in range(3)], o, n, s)
+    c = A(*o) + np.cross(unit(n), unit(np.cross((0, 1, 0), unit(n)))) * s * .31; return relieve(t, m, [(_rayo(math.pi / 2 + k * .52, .34, .62, .035), .12) for k in (-3, -2, -1, 1, 2, 3)], tuple(c), n, s)
+def blason_dique(t, o, n, s=.1, m=brass, back=iron):
+    """Emblema de la Compañía: muro de sillares dentro de una rueda dentada y dos llaves cruzadas."""
+    gear = [(math.cos(a) * r, math.sin(a) * r) for i in range(14) for a, r in ((i * .4488 - .13, .9), (i * .4488 - .09, 1.08), (i * .4488 + .09, 1.08), (i * .4488 + .13, .9))]; relieve(t, m, [(gear, .1)], o, n, s); relieve(t, back, [(_disco(0, 0, .78, 30), .14)], o, n, s)
+    for r in range(3):
+        w = .27; relieve(t, m, [([(x - w / 2 + .012, -.5 + r * .2), (x + w / 2 - .012, -.5 + r * .2), (x + w / 2 - .012, -.33 + r * .2), (x - w / 2 + .012, -.33 + r * .2)], .24) for x in ((-.27, 0, .27) if r % 2 == 0 else (-.135, .135))], o, n, s)
+    for k in (1, -1): relieve(t, steel, [([(-.045, -.3), (.045, -.3), (.045, .22), (.11, .3), (.11, .42), (.04, .36), (-.04, .36), (-.11, .42), (-.11, .3), (-.045, .22)], .28)], tuple(A(*o) + np.cross(unit(n), unit(np.cross((0, 1, 0), unit(n)))) * s * .3), n, s * .8, roll=k * .8)
+    return t
+def placa_serie(t, o, n, w=.1, h=.04, m=brass, seed=1):
+    """Chapa de fabricante: marco, cuatro tornillos y renglones estampados."""
+    rng = np.random.default_rng(seed); relieve(t, m, [([(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)], .004)], o, n); lines = []
+    for r in range(3):
+        x = -w * .38
+        while x < w * .36: L = w * (.05 + rng.random() * .1); lines.append(([(x, h * (.24 - r * .24) - .0016), (min(x + L, w * .38), h * (.24 - r * .24) - .0016), (min(x + L, w * .38), h * (.24 - r * .24) + .0016), (x, h * (.24 - r * .24) + .0016)], .0062)); x += L + w * .03
+    return relieve(t, ink, lines, o, n)
+def correa(t, pts, half=.012, side=(0, 0, 1), m=leather):
+    """Correa con pespunte, hebilla y cabo suelto."""
+    c = curve(pts, 31); s = unit(side); t.sheet(m, lambda u, v: c[int(round(v * 30))] + s * half * (u * 2 - 1), 1, 30, .005); k = c[14]; d = unit(c[16] - c[12]); n = unit(np.cross(d, s)); [t.rod(brass, tuple(k + n * .005 + a), tuple(k + n * .005 + b_), .0024, n=7) for a, b_ in ((d * .014 + s * half * 1.3, d * .014 - s * half * 1.3), (-d * .014 + s * half * 1.3, -d * .014 - s * half * 1.3), (d * .014 + s * half * 1.3, -d * .014 + s * half * 1.3), (d * .014 - s * half * 1.3, -d * .014 - s * half * 1.3), (d * .014, -d * .014))]
     return t
 def avambrazo(t, b, m, trim=brass, grip=False, k=1.):
     """Antebrazo blindado con canto, hebillas y cordón."""
@@ -53,6 +97,11 @@ def grebas(t, b, m, trim=brass, step=.125, k=1., thigh=True):
             t.bone(PIERNA_I if z > 0 else PIERNA_D, H, tuple(K), 0); H2 = A(.02, b.hip - .03, z * w * .55); d2 = K - H2
             for i in range(3):
                 g2 = lambda u, v, i=i, d2=d2, H2=H2: (lambda a, r: H2 + d2 * (.2 + .17 * i + .2 * v) + A(math.cos(a) * r, 0, math.sin(a) * r))((u - .5) * 3.1 + z * .35, w * k * (.64 - .05 * i - .01 * v)); t.sheet(m, g2, 24, 3, .016).tube(trim, [g2(u, 1) for u in np.linspace(0, 1, 14)], .0065, 6, 26)
+    # Correas de la espinillera por detrás
+    for z in (1, -1):
+        H, K, An = _pierna(b, z, step); t.bone(PIERNA_I if z > 0 else PIERNA_D, H, tuple(K), 1); d = An - K
+        for v in (.38, .66): o = K + d * v; r = w * k * .5; correa(t, [tuple(o + A(math.cos(a) * r, 0, math.sin(a) * r)) for a in np.linspace(1.75, 4.53, 7)], .011, (0, 1, 0))
+        o = K + d * .5 + A(w * k * .575, 0, 0); relieve(t, trim, [([(-.02, -.05), (.02, -.05), (.03, .03), (0, .06), (-.03, .03)], .006)], tuple(o), (1, -.08, 0))
     t.torso(); return t
 def faldar(t, b, m, trim=brass, n=7, L=.2, lo=.45, hi=5.83):
     """Escarcelas: placas que cuelgan del cinturón, cada una con dos láminas."""
@@ -114,6 +163,7 @@ def linterna_fusil(t, y, z, m=copper, x0=.0, L=.46, lens=False):
         for dz in (1, -1): t.tube(iron, [V(X + .06, .0, dz * .17), V(X - .12, .0, dz * .12), V(.28, .01, dz * .045)], .009, 7)
     else:
         t.lathe(m, [(.026, -.03), (.05, -.02), (.056, .0), (.072, .07), (.078, .08), (.078, .1), (.066, .104), (.06, .06), (0, .05)], V(X, .006), axis=(1, 0, 0), n=32).ball(glassy, (.018, .055, .055), V(X + .07, .006), n=22); [t.ring(brass if i == 0 else crystal, r, .0065, V(X + .09, .006), (1, 0, 0), 28, 7) for i, r in enumerate((.066, .046, .026))]
+    placa_serie(t, V(.17, -.055, .0265), (0, 0, 1), .11, .024, seed=3); placa_serie(t, V(.17, -.055, -.0265), (0, 0, -1), .11, .024, seed=4); correa(t, [V(-.15, -.08, .03), V(.02, -.17, .05), V(.2, -.17, .05), V(.34, -.03, .03)], .009); [t.lathe(brass, [(.004, -.008), (.011, -.006), (.011, .006), (.004, .008)], V(q, -.006, s_ * .04), axis=(0, 0, 1), n=14) for q in (.05, .29) for s_ in (1, -1)]
     # Mira
     t.rod(iron, V(.08, .075), V(.27, .075), .018, .018, 18).lathe(brass, [(.018, 0), (.026, .006), (.026, .03), (.02, .034), (.02, .02), (0, .02)], V(.27, .075), axis=(1, 0, 0), n=22).lathe(brass, [(.018, 0), (.024, .006), (.024, .024), (0, .02)], V(.08, .075), axis=(-1, 0, 0), n=20); [t.box(iron, (.018, .03, .03), V(q, .052), bevel=.004) for q in (.12, .23)]
     return t
