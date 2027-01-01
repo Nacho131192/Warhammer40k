@@ -24,7 +24,8 @@ En **Opciones → Paquetes de datos privados** descarga la plantilla, edítala y
 - `glyph`: `muro`, `vela`, `coral`, `ancla`, `faro`, `meridiano` o `rosa`.
 - `weapons`: `kind` es `fuego` o `choque`; `attacks` y `dmg` admiten un número o un dado (`"d5+1"`); `aim` va de 2 a 10.
 - `units`: `tag` es `lider`, `infanteria`, `montada` o `coloso`. `radius` es el radio de la peana en pulgadas.
-- `options`: equipo alternativo. `perFive` indica cuántas figuras de cada cinco lo llevan.
+- `options`: equipo alternativo. `perFive` (de 1 a 5) indica cuántas figuras de cada cinco lo llevan; `replaces` es `true` o `false`.
+- `value` de rasgos y habilidades: entero de 1 a 20.
 - `trait`, `doctrines` y `orders` usan `effects`: `aim`, `meleeAim`, `pen`, `meleePen`, `armor`, `move`, `run`, `charge`, `meleeAttacks`, `dmgReduction`, `rally`, `enemyRally`, `healTide`, `focusAim`, `cover`, `farCover`, `rerollOnes` y `runAndShoot`.
 - Condiciones (`when`): `siempre`, `quieta`, `corriendo`, `marea`, `enFuente`, `cargando` y `coloso`.
 

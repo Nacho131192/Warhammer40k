@@ -45,7 +45,7 @@ export function sightReport(s: GameState, u: Unit): SightLine[] {
     const gap = unitGap(s, u, e), a = center(u), b = center(e)
     if (ability(s, e, 'sigiloso') && gap > 12) best = 'nada'
     const v = shootingVolley(s, u, e)
-    return { id: e.id, sight: best, gap, inRange: gap <= reach, reason: v.groups.length ? null : v.reason ?? null, through: best === 'libre' ? [] : [...new Set(s.map.terrain.filter(t => t.kind !== 'canal' && segHitsPoly(a, b, t.poly)).map(t => t.kind))] }
+    return { id: e.id, sight: best, gap, inRange: gap <= reach, reason: u.fired ? 'Ya ha disparado' : v.groups.length ? null : v.reason ?? null, through: best === 'libre' ? [] : [...new Set(s.map.terrain.filter(t => t.kind !== 'canal' && segHitsPoly(a, b, t.poly)).map(t => t.kind))] }
   }).sort((x, y) => x.gap - y.gap)
 }
 /** Primer obstáculo en una dirección. `slope` es lo que sube el rayo por pulgada; `eye`, la altura de los ojos. */

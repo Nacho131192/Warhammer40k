@@ -2,7 +2,8 @@
 import type { Faction, UnitDef } from '../engine/types'
 import * as THREE from 'three'
 import { BONE } from './bones'
-import { buildSculpture, sculptureAt } from './sculpts'
+import type { Lod } from './lod'
+import { buildSculpture, sculptureAt, sculptureTriangles } from './sculpts'
 import { liveryMap } from './liveries'
 import { Kit, type Model, type P3, type Paint } from './kit'
 
@@ -468,14 +469,16 @@ const GENERIC: Record<UnitDef['tag'], Sculpt> = {
 }
 /** Niveles de detalle: escaparate, cerca, media distancia y lejos. */
 export const LODS = [{ detail: 2, min: 0.008 }, { detail: 1.3, min: 0.02 }, { detail: 0.85, min: 0.034 }, { detail: 0.5, min: 0.075 }] as const
-export type Lod = 0 | 1 | 2 | 3
+export type { Lod }
+/** Altura de los ojos de quien no tiene cabeza: cabina, puente o linterna. */
+export const EYE: Record<string, number> = { grua: 2.5, tuneladora: 2.72, campanario: 2.95, gran_faro: 4.66 }
 const cache = new Map<string, Model>()
 const OWN = ['dique', 'sal', 'coro', 'flota', 'faro', 'meridiano']
 export const hasSculpt = (id: string) => id in SCULPTS
 export function modelFor(f: Faction, d: UnitDef, side: 0 | 1, alt: boolean, lod: Lod = 0, livery?: string, pose = 0): Model {
   const own = OWN.includes(f.id) && hasSculpt(d.id)
   const art = own ? sculptureAt(d.id, lod) : null
-  const key = `${art ? `b${art.lod}` : ''}${own ? d.id : `gen-${d.tag}`}|${side}|${alt}|${lod}|${own ? livery ?? '' : ''}|${art ? 0 : pose}`
+  const key = `${art ? `b${art.lod}` : ''}${own ? d.id : `gen-${d.tag}`}|${side}|${alt}|${art ? art.lod : lod}|${own ? livery ?? 'base' : ''}|${art ? 0 : pose}`
   let g = cache.get(key)
   if (!g && art) cache.set(key, (g = buildSculpture(art.s, art.lod, SIDE[side], alt, liveryMap(f.id, livery))))
   if (!g) {
@@ -485,10 +488,47 @@ export function modelFor(f: Faction, d: UnitDef, side: 0 | 1, alt: boolean, lod:
   }
   return g
 }
-/** Peana con canto biselado y placa de latón que marca el frente (+X). Radio 1. */
-export function baseGeometry() {
-  const k = new Kit({ detail: 2 })
-  k.lathe({ c: '#1c2022', metal: 0.3, rough: 0.7 }, [[1, 0], [1, 0.45], [0.92, 0.95], [0.86, 1], [0, 1]], [0, 0, 0])
-  k.plate(brass, [[1.02, 0], [0.8, 0.2], [0.8, -0.2]], 0.25, [0, 1.0, 0], [-Math.PI / 2, 0, 0])
+const counts = new Map<string, number>()
+/** Triángulos que costaría una figura. Con escultura no construye nada; sin ella, el nivel 0 se estima a partir del 1. */
+export function trianglesOf(f: Faction, d: UnitDef, side: 0 | 1, alt: boolean, lod: Lod, livery?: string): number {
+  const own = OWN.includes(f.id) && hasSculpt(d.id), art = own ? sculptureAt(d.id, lod) : null, key = `${own ? d.id : `gen-${d.tag}`}|${alt}|${art ? `b${art.lod}` : lod}`
+  let n = counts.get(key)
+  if (n === undefined) counts.set(key, (n = art ? sculptureTriangles(art.s, art.lod, alt) : lod === 0 ? modelFor(f, d, side, alt, 1, livery).triangles * 1.8 : modelFor(f, d, side, alt, lod, livery).triangles))
+  return n
+}
+/** Libera un modelo que ya nadie dibuja. Se reconstruye si vuelve a hacer falta. */
+export function releaseModel(m: Model) { for (const [k, x] of cache) if (x === m) cache.delete(k); for (const g of [m.body, ...m.aims.map(a => a.geo)]) g.dispose() }
+/** Altura de los ojos sobre la peana: la misma en todos los niveles de detalle. */
+export function eyeHeight(f: Faction, d: UnitDef, side: 0 | 1, livery?: string): number { const m = modelFor(f, d, side, false, 3, livery); return EYE[d.id] ?? m.eye ?? m.height * 0.867 }
+/** Suelo de la peana: liso para las demás facciones, sillares mojados para el Faro y chapa de obra para el Dique. */
+export type BaseStyle = 'lisa' | 'faro' | 'dique'
+export const baseStyle = (faction: string): BaseStyle => (faction === 'faro' || faction === 'dique' ? faction : 'lisa')
+/** Peana con canto biselado y placa de latón que marca el frente (+X). Radio 1; la altura se aplasta a 0,1″ al dibujar. */
+export function baseGeometry(style: BaseStyle = 'lisa', fine = false) {
+  const k = new Kit({ detail: fine ? 4 : 2 }), flat: P3 = [-Math.PI / 2, 0, 0], rnd = (i: number) => Math.abs((Math.sin(i * 12.9898 + 4.1) * 43758.5453) % 1)
+  k.lathe({ c: '#1c2022', metal: 0.3, rough: 0.7 }, [[1, 0], [1.005, 0.12], [1, 0.45], [0.985, 0.5], [0.985, 0.62], [0.955, 0.68], [0.92, 0.92], [0.86, 0.96], [0, 0.96]], [0, 0, 0])
+  k.plate(brass, [[1.02, 0], [0.8, 0.2], [0.8, -0.2]], 0.25, [0, 1.0, 0], flat)
+  if (!fine || style === 'lisa') return k.build()
+  // Canto moleteado y tornillos en el bisel.
+  for (let i = 0; i < 48; i++) { const a = (i / 48) * Math.PI * 2; k.add(new THREE.BoxGeometry(0.02, 0.34, 0.05), iron, [Math.cos(a) * 1.0, 0.28, Math.sin(a) * 1.0], [0, -a, 0]) }
+  const clear = (x: number, z: number) => x < 0.7 || Math.abs(z) > 0.24
+  if (style === 'faro') {
+    const stone: Paint[] = [{ c: '#6d6a60', rough: 0.72 }, { c: '#5b5d58', rough: 0.66 }, { c: '#7c7565', rough: 0.78 }]
+    let id = 0
+    for (const [r0, r1, n] of [[0.02, 0.3, 5], [0.32, 0.58, 9], [0.6, 0.85, 14]] as const) for (let i = 0; i < n; i++) {
+      const a0 = ((i + 0.03 + rnd(id) * 0.05) / n) * 6.2832 + r1, a1 = ((i + 0.95) / n) * 6.2832 + r1, m = (a0 + a1) / 2, h = 0.1 + rnd(++id) * 0.14; if (!clear(Math.cos(m) * r1, Math.sin(m) * r1)) continue
+      const pts: [number, number][] = [[Math.cos(a0) * r0, -Math.sin(a0) * r0], [Math.cos(a0) * r1, -Math.sin(a0) * r1], [Math.cos(m) * r1 * 1.01, -Math.sin(m) * r1 * 1.01], [Math.cos(a1) * r1, -Math.sin(a1) * r1], [Math.cos(a1) * r0, -Math.sin(a1) * r0]]
+      k.plate(stone[id % 3], pts, h, [0, 0.96 + h / 2, 0], flat)
+    }
+    for (let i = 0; i < 9; i++) { const a = i * 2.4 + 1, r = 0.5 + rnd(i + 40) * 0.3; if (clear(Math.cos(a) * r, Math.sin(a) * r)) k.add(new THREE.SphereGeometry(1, 12, 8), i % 3 ? pearl : { c: '#3f6a4e', rough: 0.9 }, [Math.cos(a) * r, 1.14, Math.sin(a) * r], [0, i, 0], i % 3 ? [0.035, 0.28, 0.03] : [0.09, 0.3, 0.07]) }
+  } else {
+    const plates: Paint[] = [{ c: '#4a4f50', metal: 0.75, rough: 0.5 }, { c: '#54524b', metal: 0.65, rough: 0.6 }]
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+      const x = i * 0.33, z = j * 0.33 + (i % 2 ? 0.16 : 0); if (Math.hypot(Math.abs(x) + 0.15, Math.abs(z) + 0.15) > 0.9 || !clear(x + 0.15, z)) continue
+      k.box(plates[(i + j + 8) % 2], [0.31, 0.16, 0.31], [x, 1.02 + rnd(i * 7 + j) * 0.05, z]); for (const a of [0.12, -0.12]) for (const b of [0.12, -0.12]) k.add(new THREE.CylinderGeometry(0.018, 0.022, 0.12, 6), brass, [x + a, 1.15, z + b])
+      for (let q = -1; q <= 1; q++) k.add(new THREE.BoxGeometry(0.13, 0.07, 0.018), steel, [x + q * 0.05, 1.12, z + q * 0.055], [0, 0.78, 0])
+    }
+    for (let i = 0; i < 14; i++) { const a = i * 2.4, r = 0.74 + rnd(i) * 0.14, q = 0.03 + rnd(i + 9) * 0.035; if (clear(Math.cos(a) * r, Math.sin(a) * r)) k.add(new THREE.DodecahedronGeometry(1, 0), i % 4 ? tar : rust, [Math.cos(a) * r, 1.06, Math.sin(a) * r], [0, i * 2, 0], [q, q * 5, q]) }
+  }
   return k.build()
 }

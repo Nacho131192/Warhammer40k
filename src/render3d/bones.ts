@@ -44,11 +44,13 @@ void boned(inout vec3 p, inout vec3 n, float isN){
     else if (isAct(12.)) { float s = swing(t, .55), h = strike(t, .55); lean = max(0., s) * .17 - h * .12; push = h * .25; legs = max(0., s); }
     else if (isAct(13.)) { float s = swing(t, .4), h = strike(t, .4); sh = s * 1.9; el = max(0., s) * 1.2; grp = s * .5; yaw = s * .55; lean = s * .16 - h * .2; push = h * .2; legs = h * .4; }
   }
+  // Variedad: dos figuras de la misma unidad no comparten postura. La fase cero (líderes y colosos) queda neutra.
+  float v1 = sin(iAnim.y * 12.9) * (1. - act), v2 = sin(iAnim.y * 7.7 + 1.3 * v1) * (1. - act); yaw += v1 * .15; grp += v2 * .055; head += v2 * .12;
   float stomp = isAct(12.) ? 1. : 0.;
   // Piernas: la pierna que avanza dobla la rodilla para despegar el pie.
   if (id == 5. || id == 6.) {
     float s = id == 5. ? 1. : -1., c = sin(ph) * s, lift = max(0., cos(ph) * s);
-    float th = w * (.5 * c + .22 * lift) + legs * (s > 0. ? .55 : -.4) + sink * (.95 - .25 * s) * (1. - fall * .45), kn = -(w * (.16 + 1.05 * lift) + legs * (s > 0. ? .75 : .1) + sink * (1.65 - .3 * s) * (1. - fall * .4));
+    float th = w * (.5 * c + .22 * lift) + v2 * .05 * s * (1. - w) + legs * (s > 0. ? .55 : -.4) + sink * (.95 - .25 * s) * (1. - fall * .45), kn = -(w * (.16 + 1.05 * lift) + legs * (s > 0. ? .75 : .1) + sink * (1.65 - .3 * s) * (1. - fall * .4));
     vec3 bent = rz(q - B * free, kn) + B * free; q = mix(q, bent, W); if (isN > .5) q = normalize(q + 1e-5);
     q = rz(q - A * free, th) + A * free;
   } else if (id == 9.) {
@@ -70,7 +72,7 @@ void boned(inout vec3 p, inout vec3 n, float isN){
     vec3 bent = rz(q - B * free, e) + B * free; q = mix(q, bent, W); if (isN > .5) q = normalize(q + 1e-5); q = rz(q - A * free, a) + A * free; if (abs(side) > 0.) q = ry(q - A * free, side * .35) + A * free;
   }
   if (id == 7.) { q = rz(q - A * free, grp + idle * .012 + w * .04 * sin(ph * 2.)) + A * free; q.x += free * grpX; if (abs(side) > 0.) q = ry(q - A * free, side * .5) + A * free; }
-  if (id == 2.) q = ry(rz(q - A * free, head * .5 + idle * .015), sin(uT * .45 + iAnim.y * 3.) * .16 * (1. - act)) + A * free;
+  if (id == 2.) q = ry(rz(q - A * free, head * .5 + idle * .015), (sin(uT * .45 + iAnim.y * 3.) * .16 + v1 * .22) * (1. - act)) + A * free;
   if (id == 8.) { float d = W; q.x += free * d * (.035 * sin(uT * 1.7 + p.y * 1.6 + iAnim.y) - w * .1 - push * .3 + w * .17 * sin(ph) * sign(p.z)); q.z += free * d * (.045 * sin(uT * 2.2 + p.y * 2.4 + iAnim.y) + .02 * sin(uT * 5. + p.y * 5.) * (1. + 2. * w) + side * .12); }
   // El torso arrastra cabeza, brazos, arma y ropa.
   bool top = id == 1. || id == 2. || id == 3. || id == 4. || id == 7. || id == 8. || (id == 11. && B.y > .01);

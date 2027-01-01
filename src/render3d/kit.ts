@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 export interface Paint { c: string; metal?: number; rough?: number; glow?: number }
 export type P3 = [number, number, number]
 export interface Part { geo: THREE.BufferGeometry; pivot: P3 }
-export interface Model { body: THREE.BufferGeometry; aims: Part[]; height: number; triangles: number }
+export interface Model { body: THREE.BufferGeometry; aims: Part[]; height: number; triangles: number; /** Altura de los ojos, si el modelo la conoce. */ eye?: number }
 export interface KitOptions { detail?: number; /** Radio mínimo: las piezas menores se omiten en los LOD lejanos. */ min?: number; /** Esquema de color: hexadecimal original → nuevo. */ livery?: Record<string, string>; /** Variante de pose: 0, 1 o 2. */ pose?: number }
 const v = (p: P3) => new THREE.Vector3(...p)
 
@@ -199,12 +199,12 @@ export function kitMaterial(opts: THREE.MeshStandardMaterialParameters = {}, fin
         kGrime = n3(vObj * 3.1) * .6 + n3(vObj * 11.) * .4;
         ${micro ? `// Microdetalle calculado en el momento: nítido a cualquier distancia. Se apaga antes de ser menor que un píxel para no parpadear.
         float fw = length(fwidth(vObj)), m1 = 1. - smoothstep(.012, .035, fw), m2 = 1. - smoothstep(.004, .012, fw);
-        float scr = smoothstep(.62, .8, n3(vec3(vObj.x * 14., vObj.y * 70., vObj.z * 14.))) * m1 * smoothstep(.3, .7, vPbr.x);
+        float scr = smoothstep(.62, .8, n3(vec3(vObj.x * 31. + vObj.y * 9., vObj.y * 190., vObj.z * 31.))) * m1 * smoothstep(.3, .7, vPbr.x);
         // La tela lleva trama; el metal, arañazos.
         float weave = (sin(vObj.y * 420.) * sin((vObj.x + vObj.z) * 420.)) * m2 * (1. - vPbr.x) * smoothstep(.7, .85, vPbr.y); diffuseColor.rgb *= 1. + weave * .07; kGrime = mix(kGrime, n3(vObj * 34.), .22 * m1) + (n3(vObj * 95.) - .5) * .16 * m2; diffuseColor.rgb *= 1. - scr * .16 * (1. - vPbr.z);` : ''}
-        kBump = ${micro ? 'n3(vObj * 3.1) * .7 + n3(vObj * 26.) * .06 * m1 - scr * .05' : 'kGrime'};
+        kBump = ${micro ? 'n3(vObj * 3.1) * .7 + n3(vObj * 26.) * .06 * m1 - scr * .022' : 'kGrime'};
         diffuseColor.rgb *= mix(.66, 1.14, smoothstep(.22, .72, kGrime));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.17, .075, .035), vPbr.x * smoothstep(.6, .8, n3(vObj * 4.7 + 9.)) * .55);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.17, .075, .035), vPbr.x * smoothstep(.6, .8, n3(vObj * 4.7 + 9.)) * .34);
         kWear = vPbr.w * smoothstep(.34, .58, n3(vObj * 7.3 + 3.)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.56, .55, .5), kWear * .8);` : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.5), vPbr.w * .4);'}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * vPbr.y + (.5 - kGrime) * .3 - kWear * .25, .08, 1.);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = max(metalness * vPbr.x, kWear * .8);')

@@ -28,7 +28,8 @@ La interfaz habla con el tablero mediante `BoardRenderer` (`src/render/types.ts`
 - `src/render3d/`: Three.js, en un paquete aparte que solo se descarga si se usa.
   - `kit.ts`: piezas con aristas achaflanadas y material PBR único (color, metal, rugosidad, emisión y desgaste por vértice).
   - `models.ts`: 48 miniaturas en cuatro niveles de detalle, con torretas articuladas. `liveries.ts`: esquemas de color.
-  - `sculpts.ts`: carga las 24 esculturas de Blender (líderes y colosos) de `sculpts/`. Si una no llega, se usa la versión hecha por código.
+  - `sculpts.ts`: carga las 32 esculturas de Blender de `sculpts/`: líderes y colosos de todas las facciones y las 16 unidades del Faro y del Dique. Si una no llega, se usa la versión hecha por código.
+  - `tiers.ts` y `lod.ts`: topes de cada perfil y reparto del nivel de detalle. No dependen de Three.js.
   - `bones.ts` y `actions.ts`: esqueleto en la GPU y gesto que hace cada unidad con cada arma.
   - `terrain.ts`: suelo húmedo, canales y escenografía. Las alturas son solo visuales.
   - `fx.ts`: ceniza, humo, ondas, columnas de energía, dados, oclusión ambiental y etalonaje.
@@ -40,7 +41,17 @@ La interfaz habla con el tablero mediante `BoardRenderer` (`src/render/types.ts`
 
 **Por qué no hay glTF, Draco ni KTX2.** Comprimen archivos descargados, y aquí mallas y materiales se generan por código: no hay modelos que bajar, y las únicas texturas son las seis de la mesa. Si algún día se añaden modelos esculpidos, entran por `modelFor`, que devuelve cuerpo, partes articuladas y altura.
 
-**Instancias y LOD.** Cada modelo y nivel de detalle es una malla instanciada. El nivel depende de los píxeles que ocupa una pulgada en pantalla.
+**Instancias y LOD.** Cada modelo y nivel de detalle es una malla instanciada. En cada fotograma `planLods` da a cada unidad un nivel según los píxeles que ocupa una pulgada, con un margen para que no parpadee en la frontera. Si la suma pasa del presupuesto del perfil, recorta primero lo más lejano; la unidad elegida, la última. Lo que queda fuera del encuadre usa el nivel 3, porque aún proyecta sombra.
+
+| Perfil | Triángulos de miniaturas | Memoria de mallas | Nivel más fino | Carga progresiva |
+| --- | --- | --- | --- | --- |
+| Bajo | 160 000 | 60 MB | 2 | No |
+| Medio | 420 000 | 110 MB | 1 | No |
+| Alto | 1 200 000 | 220 MB | 0 | Sí |
+| Ultra | 3 000 000 | 420 MB | 0 | Sí |
+| Máximo | 7 000 000 | 800 MB | 0 | Sí |
+
+El nivel 0 (`<id>.hd.bin`) se descarga cuando una unidad lo necesita, de dos en dos, y mientras tanto se ve el 1. Se libera a los 20 segundos sin usarse, o antes si se pasa de la memoria de mallas. Si el equipo no llega ni bajando la resolución, el presupuesto también se recorta. El panel **Gráficos** de la partida (tecla G) enseña todo esto en directo; la memoria es una estimación, porque el navegador no da la cifra real.
 
 | Calidad | Resolución máxima | Sombras | Material con desgaste | Ceniza y humo | Posproceso |
 | --- | --- | --- | --- | --- | --- |
@@ -52,7 +63,7 @@ La interfaz habla con el tablero mediante `BoardRenderer` (`src/render/types.ts`
 
 Cada calidad tiene un tope de megapíxeles. Si se pierde el contexto gráfico, se baja un nivel antes de recurrir a la carta 2D.
 
-La resolución interna baja sola hasta el 55 % si caen los fotogramas y se recupera después. `__board.benchmark()` mide el coste por fotograma en modo desarrollo.
+`governor.ts` mide lo que tarda la GPU (o el ritmo de fotogramas, si el navegador no lo permite). Por encima de 33 ms baja la resolución interna hasta el 55 % y después el presupuesto de triángulos hasta el 30 %. Solo los sube cuando el coste previsto deja margen. `__board.benchmark()` mide el coste por fotograma en modo desarrollo.
 
 **Caché.** `public/sw.js` guarda los recursos con hash; las páginas se piden siempre primero a la red.
 
@@ -68,7 +79,7 @@ Hay trece acciones: disparo, cañonazo, chorro, lanzamiento, tajo, barrido, esto
 
 ## Esculturas de Blender
 
-El código fuente está en `arte/blender/`: `taller.py` (arcilla con campos de distancia y OpenVDB, piezas biseladas, exportador), `humano.py` (anatomía), `lideres.py` y `colosos.py`. Para rehacer una o varias:
+El código fuente está en `arte/blender/`: `taller.py` (arcilla con campos de distancia y OpenVDB, piezas biseladas, exportador), `humano.py` (anatomía), `lideres.py`, `colosos.py`, `blindaje.py` (hombreras, grebas, sellos y armas), `tropas.py` (infantería y montada) y `refuerzos.py` (segunda pasada y triángulos por nivel de las 16 unidades del Faro y del Dique). Para rehacer una o varias:
 
 ```
 EXPORTAR=1 bash arte/blender/ver.sh <carpeta de vistas previas> capataz,grua almirante
@@ -80,7 +91,7 @@ Los argumentos separados por espacios se procesan en paralelo. Cada unidad produ
 
 `src/engine/vision.ts` muestrea el tablero con `pointSight`, la misma función que usa el disparo, así que el dibujo no puede inventarse otra regla. `useVision.ts` lo calcula en tandas de 6 ms y guarda los 24 últimos resultados. La lista de enemigos se comprueba aparte con todas las figuras. La visión es de 360°: las reglas no tienen frente, y la placa de la peana es solo un adorno. El humo es visual y no afecta a las reglas.
 
-La vista subjetiva es la misma escena con otra cámara (`setEyes`, `look` y `eyesInfo` en `BoardRenderer`).
+La vista subjetiva es la misma escena con otra cámara (`setEyes`, `look` y `eyesInfo` en `BoardRenderer`). La altura de los ojos sale de `eyeHeight`: el centro de la cabeza de la escultura o, en los colosos, la cabina o la linterna. Es la misma en todos los niveles de detalle.
 
 ## Audio
 

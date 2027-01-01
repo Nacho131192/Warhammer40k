@@ -1,6 +1,8 @@
 import type { Faction } from '../engine/types'
 const P = {
   atras: 'M15 5l-7 7 7 7', deshacer: 'M9 7L4 12l5 5M4 12h10a6 6 0 010 12', regla: 'M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2', encajar: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  grafica: 'M3 7h18v10H3zM9 9.500a2.500 2.500 0 100 5 2.500 2.500 0 000-5M15 10h3M15 14h3M6 17v3M11 17v3',
+  plegar: 'M6 14l6-6 6 6', desplegar: 'M6 10l6 6 6-6',
   ojo: 'M2 12c4-7 16-7 20 0-4 7-16 7-20 0M12 9a3 3 0 100 6 3 3 0 000-6',
   visor: 'M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4M12 8v8M8 12h8',
   lupa: 'M10.500 4a6.500 6.500 0 100 13 6.500 6.500 0 000-13M15.500 15.500L21 21',

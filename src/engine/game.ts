@@ -80,7 +80,8 @@ export function orderBlock(s: GameState, u: Unit, o: OrderDef): string | null {
   if (!o.phases.includes(s.phase)) return `Se usa en ${o.phases.map(p => PHASE_NAME[p]).join(' o ')}`
   if (u.orderId) return 'Ya tiene una orden esta ronda'
   if (s.players[u.owner].command < o.cost) return 'Faltan puntos de mando'
-  if (!canAct(s, u)) return 'Ya ha actuado en esta fase'
+  // Basta con no haber actuado: una unidad sin objetivos también puede cubrirse o recuperar el ánimo.
+  if (s.phase === 'maniobra' ? u.moved : s.phase === 'fuego' ? u.fired : u.fought) return 'Ya ha actuado en esta fase'
   if (o.clearPressure && !o.heal && u.pressure === 0) return 'No tiene presión'
   if (o.alert && cannotShoot(s, u)) return cannotShoot(s, u)
   return null
@@ -245,7 +246,7 @@ export function applyAction(prev: GameState, a: Action): { state: GameState; eve
       const was = isEngaged(s, u)
       assignSpots(u, plan.spots)
       u.moved = true; u.ran = plan.runs; u.retreated = was
-      if (was) u.pressure++
+      if (was) addPressure(s, u, 1)
       log(s, p, `${u.name} ${was ? 'se retira' : plan.runs ? 'corre' : 'avanza'} ${plan.cost.toFixed(1)}″.`, 'info')
       ev.push({ t: 'move', unit: u.id, path: plan.path })
       alertFire(s, u, ev, rng)
@@ -280,7 +281,7 @@ export function applyAction(prev: GameState, a: Action): { state: GameState; eve
       t.shotAt = true
       // Con fuego repartido conserva la activación mientras le quede un arma con objetivo.
       s.focus = a.weapons ? u.id : null
-      if (!a.weapons || !canAct(s, u)) { s.focus = null; u.fired = true }
+      if (!a.weapons || !canAct(s, u)) { s.focus = null; endFire(u) }
       handOver(s, ev, rng)
       break
     }
@@ -299,7 +300,7 @@ export function applyAction(prev: GameState, a: Action): { state: GameState; eve
         if (spots) assignSpots(u, spots); else ok = false
       }
       ev.push({ t: 'chargeRoll', unit: u.id, target: t.id, roll, total, need: needD, ok })
-      log(s, p, `${u.name} carga contra ${t.name}: ${total}″ de ${needD.toFixed(1)}″. ${ok ? 'Llega.' : 'No llega.'}`, 'dado')
+      log(s, p, `${u.name} carga contra ${t.name}: ${total}″ de ${needD.toFixed(1)}″. ${ok ? 'Llega.' : total + 1e-6 >= needD ? 'No hay sitio para la unidad.' : 'No llega.'}`, 'dado')
       if (ok) {
         u.charged = true
         alertFire(s, u, ev, rng)
@@ -321,7 +322,7 @@ export function applyAction(prev: GameState, a: Action): { state: GameState; eve
     case 'endPhase': {
       need(s.phase)
       if (s.phase === 'despliegue') throw new RuleError('Primero hay que desplegar todas las unidades')
-      if (s.focus) { getUnit(s, s.focus)!.fired = true; s.focus = null }
+      if (s.focus) { endFire(getUnit(s, s.focus)!); s.focus = null }
       if (s.phase === 'maniobra') for (const u of actors(s, p)) { if (u.reserve) u.moved = true; else markDone(s, u) }
       s.passed[p] = true
       log(s, p, `${s.players[p].name} termina su ${PHASE_NAME[s.phase].toLowerCase()}.`, 'info')
@@ -333,9 +334,17 @@ export function applyAction(prev: GameState, a: Action): { state: GameState; eve
   return { state: s, events: ev }
 }
 
+/** Cierra la activación de Fuego. Las armas quedan libres para la alerta en Choque. */
+function endFire(u: Unit) { u.fired = true; u.spent = [] }
+/** Toda la presión pasa por aquí, para que Inquebrantable valga siempre. */
+function addPressure(s: GameState, u: Unit, n: number): number {
+  const add = ability(s, u, 'inquebrantable') ? Math.floor(n / 2) : n
+  u.pressure = Math.min(9, u.pressure + add)
+  return add
+}
 function markDone(s: GameState, u: Unit) {
   if (s.phase === 'maniobra') { u.moved = true; u.still = true }
-  if (s.phase === 'fuego') u.fired = true
+  if (s.phase === 'fuego') endFire(u)
   if (s.phase === 'choque') u.fought = true
 }
 
@@ -387,9 +396,7 @@ function resolve(s: GameState, a: Unit, t: Unit, v: Volley, kind: 'fuego' | 'cho
   const last = center(t)
   t.figures = t.figures.filter(f => !dead.has(f))
   if (r.hits > 0) {
-    let add = 1 + (r.suppress ? 1 : 0) + (res.kills >= t.startCount / 4 && res.kills > 0 ? 1 : 0)
-    if (ability(s, t, 'inquebrantable')) add = Math.floor(add / 2)
-    t.pressure = Math.min(t.pressure + add, 9)
+    addPressure(s, t, 1 + (r.suppress ? 1 : 0) + (res.kills >= t.startCount / 4 && res.kills > 0 ? 1 : 0))
   }
   const drained = r.damages.some(d => d.drain) && res.dealt > 0
   if (drained) heal(s, a, 1)
@@ -410,13 +417,15 @@ function onDestroyed(s: GameState, t: Unit, by: PlayerId, at: Vec, rng: Rng) {
   if (ability(s, t, 'deflagra')) {
     const near = s.units.filter(u => onTable(u) && u.id !== t.id && Math.min(...u.figures.map(f => dist(f.pos, at))) - defOf(s, u).radius <= 6)
     for (const u of near) {
-      const n = rng.die(5), res = soak(figureOrder(s, u, u).map(f => f.hp), Array(n).fill(1))
+      // Otra explosión de la misma cadena puede haberla destruido ya.
+      if (!alive(u)) continue
+      const own = center(u), n = rng.die(5), res = soak(figureOrder(s, u, u).map(f => f.hp), Array(n).fill(1))
       const ord = figureOrder(s, u, u)
       ord.slice(res.kills).forEach((f, i) => { f.hp = res.hps[i] })
       const dead = new Set(ord.slice(0, res.kills))
       u.figures = u.figures.filter(f => !dead.has(f))
       log(s, null, `La deflagración de ${t.name} causa ${res.dealt} de daño a ${u.name}.`, 'dado')
-      if (!alive(u)) onDestroyed(s, u, other(u.owner), at, rng)
+      if (!alive(u)) onDestroyed(s, u, other(u.owner), own, rng)
     }
   }
 }
@@ -516,8 +525,8 @@ function startRound(s: GameState, ev: GameEvent[], rng: Rng) {
     }
     // Pleamar: lo que siga dentro de un canal sufre el arrastre.
     if (level === 2 && !ability(s, u, 'anfibio') && !ability(s, u, 'volador') && inChannel(s, u)) {
-      u.pressure = Math.min(9, u.pressure + 2)
-      log(s, u.owner, `La corriente arrastra a ${u.name}: +2 de presión.`, 'info')
+      const add = addPressure(s, u, 2)
+      log(s, u.owner, `La corriente arrastra a ${u.name}: +${add} de presión.`, 'info')
     }
   }
 }

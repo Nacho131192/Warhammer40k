@@ -24,6 +24,16 @@ export interface BoardScene {
 export interface EyesInfo { fov: number; /** Grados desde el norte. */ heading: number; /** Pulgadas hasta lo que hay en la retícula. */ dist: number | null; unit: string | null; /** Obstáculo que hay delante, si lo hay. */ terrain: TerrainKind | null }
 /** Márgenes en píxeles que ocupa la interfaz alrededor del tablero. */
 export interface Inset { top: number; bottom: number; left: number; right: number }
+/** Estado del motor gráfico para el panel de diagnóstico. */
+export interface BoardStats {
+  quality: string; /** Fotogramas dibujados por segundo; en reposo se limita a unos 30. */ fps: number; idle: boolean; /** Milisegundos de GPU por fotograma; null si el navegador no los mide. */ gpuMs: number | null; /** Milisegundos de CPU por fotograma. */ cpuMs: number; calls: number
+  /** Triángulos de todas las pasadas, sombras incluidas. */ triangles: number
+  /** Triángulos de las miniaturas y su tope. */ units: number; budget: number; /** Unidades con menos detalle para no pasarse. */ trimmed: number
+  /** Figuras en cada nivel, del ultra al lejano. */ lods: [number, number, number, number]
+  /** Mallas ultra en memoria y descargas en curso. */ ultra: number; streaming: number
+  meshMB: number; textureMB: number; capMB: number
+  /** Resolución interna, de 0,55 a 1. */ scale: number; dpr: number; width: number; height: number
+}
 export interface BoardRenderer {
   readonly is3d: boolean
   resize(w: number, h: number, dpr: number, inset: Inset): void
@@ -46,5 +56,7 @@ export interface BoardRenderer {
   setEyes(id: string | null): void
   look(dx: number, dy: number): void
   eyesInfo(): EyesInfo | null
+  /** null en la carta 2D. */
+  stats(): BoardStats | null
   destroy(): void
 }

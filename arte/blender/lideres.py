@@ -168,7 +168,7 @@ def contramaestre(t):
 bone_ = P('#d3c8ae', 0, .8); copper = P('#4d8a78', .55, .55); violet = P('#43324a', 0, .85); glassy = P('#ffe0a0', 0, .15, 2.4); crystal = P('#bfe6ee', .2, .08, .5)
 def coraza(t, b, m, trim=brass, seed=1.):
     """Peto en dos mitades con costillas de faro y faldar."""
-    w = b.w; t.torso(); W = lambda k: (lambda u, v: (lambda a, y: A(math.cos(a) * (b_front(b, y) - b.lean) * 1.08 + b.lean * (y - b.hip) / b.T + .02, y, math.sin(a) * w * float(np.interp((y - b.hip) / b.T, [0, .3, .6, .8, .95], [.98, .92, 1.16, 1.16, .9]))))(k + (u - .5) * 2.7, b.hip + .08 + v * (b.T - .1)))
+    w = b.w; t.torso(); W = lambda k: (lambda u, v: (lambda a, y: A(math.cos(a) * (b_front(b, y) - b.lean) * 1.08 + b.lean * (y - b.hip) / b.T + .02, y, math.sin(a) * w * float(np.interp((y - b.hip) / b.T, [0, .3, .6, .8, .95], [.98, .92, 1.16, 1.16, .9]))))(k + (u - .5) * 2.95, b.hip + .08 + v * (b.T - .1)))
     for k in (0, math.pi): t.sheet(m, W(k), 26, 16, .02); t.tube(trim, [W(k)(u, .99) for u in np.linspace(0, 1, 14)], .012, 6).tube(trim, [W(k)(u, .01) for u in np.linspace(0, 1, 14)], .012, 6)
     for q in (.28, .5, .72): t.tube(trim, [W(0)(q + (.5 - q) * .3 * v, v) + A(.008, 0, 0) for v in np.linspace(.02, .98, 9)], .008, 6)
     return W(0)
@@ -179,7 +179,7 @@ def casco_faro(t, b, m=copper, r=.15, crest=None):
     t.ball(glassy, (.03, r * .5, r * .5), (x + r * .86, y + .01, 0), n=18); [t.tube(brass, [(x + math.cos(a) * r * 1.0, y + .05, math.sin(a) * r * 1.0), (x + math.cos(a) * r * .8, y + .19, math.sin(a) * r * .8), (x + math.cos(a) * r * .2, y + .275, math.sin(a) * r * .2)], .010, 6) for a in (.9, 2.0, 3.14, -2.0, -.9)]
     t.lathe(brass, [(.03, 0), (.036, .02), (.02, .05), (.026, .07), (.004, .11)], (x, y + .27, 0), n=14)
 def farera(t):
-    b = cuerpo(t, 2.0, 1.12, bone_, violet, chest=violet, skirt=.4, long=.36, seed=13, boots=P('#3f5f55', .5, .5), straps=False, folds=.07); w = b.w; W = coraza(t, b, copper); casco_faro(t, b); capa(t, b, violet, length=.74, width=1.9, trim=brass, seed=6); x, y, _ = b.head
+    b = cuerpo(t, 2.0, 1.12, bone_, violet, chest=violet, skirt=.4, long=.36, seed=13, boots=P('#3f5f55', .5, .5), straps=False, folds=.07); w = b.w; W = coraza(t, b, copper); casco_faro(t, b); capa(t, b, violet, length=.74, width=2.15, flare=1., trim=brass, seed=6, fondo=.16); x, y, _ = b.head
     # Aureola de rayos de faro
     t.bone(CABEZA, (x - .02, y - .16, 0)).ring(brass, .34, .014, (x - .12, y + .1, 0), (1, 0, 0), 44, 7).ring(brass, .27, .008, (x - .12, y + .1, 0), (1, 0, 0), 40, 6)
     for i in range(16): a = i * .3927; L = .16 if i % 2 else .09; c = A(x - .12, y + .1 + math.sin(a) * .345, math.cos(a) * .345); t.lathe(brass if i % 2 else glassy, [(.016, 0), (.013, L * .5), (.001, L)], tuple(c), axis=(0, math.sin(a), math.cos(a)), n=8)

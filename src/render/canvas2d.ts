@@ -81,6 +81,7 @@ export class CanvasBoard implements BoardRenderer {
   setEyes() { /* solo en 3D */ }
   look() { /* solo en 3D */ }
   eyesInfo() { return null }
+  stats() { return null }
   toggleTop() { this.fit() }
   focus(p: Vec, force = false) {
     const q = this.px(p), i = this.inset, x0 = i.left + 40, x1 = this.w - i.right - 40, y0 = i.top + 40, y1 = this.h - i.bottom - 40

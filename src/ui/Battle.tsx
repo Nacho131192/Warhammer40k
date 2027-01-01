@@ -15,13 +15,14 @@ import { Abilities, Stats, WeaponTable } from './parts'
 import { play } from '../app/audio'
 import type { SightLine } from '../engine/vision'
 import { EyesHud, SightList } from './EyesHud'
+import { GraphicsPanel } from './Graphics'
 import { InspectButton } from './Inspect'
 import { useVision } from './useVision'
 import { Slider } from './Options'
 import { TideTable } from './Setup'
 
-type Panel = 'registro' | 'marcador' | 'sonido' | null
-const PANEL_NAME = { registro: 'Registro', marcador: 'Marcador', sonido: 'Sonido' }
+type Panel = 'registro' | 'marcador' | 'sonido' | 'graficos' | null
+const PANEL_NAME = { registro: 'Registro', marcador: 'Marcador', sonido: 'Sonido', graficos: 'Gráficos' }
 export function Battle({ session }: { session: Session }) {
   const s = useSession(session), wide = useMedia('(min-width: 1000px)'), api = useRef<BoardRenderer | null>(null)
   const [panel, setPanel] = useState<Panel>(null), [unitOpen, setUnitOpen] = useState(false)
@@ -60,6 +61,8 @@ export function Battle({ session }: { session: Session }) {
       else if (k === 'm') toggleMeasure()
       else if (k === 'h') s.hold()
       else if (k === 'e') s.endPhase()
+      else if (k === 'c') st.setSettings({ compacto: !st.settings.compacto })
+      else if (k === 'g') setPanel(p => (p === 'graficos' ? null : 'graficos'))
       else if (k === 'f') api.current?.fit()
       else if (k === 's') st.setSettings({ sound: !st.settings.sound })
       else if (k === 'v') api.current?.toggleTop()
@@ -73,7 +76,7 @@ export function Battle({ session }: { session: Session }) {
   const info = s.targetInfo()
   const showUnit = sel && (wide || unitOpen)
   return (
-    <main className="battle" data-phase={g.phase} data-eyes={!!watcher}>
+    <main className="battle" data-phase={g.phase} data-eyes={!!watcher} data-hud={flat ? 'carta' : 'noche'}>
       <BoardCanvas session={s} inset={inset} api={api} vision={vision && !watcher ? sight.field : null} sights={sight.report} eyes={watcher} />
       {watcher && <EyesHud s={s} id={watcher} api={api} report={sight.report} onExit={() => setEyes(null)} onTop={() => { setEyes(null); api.current?.toggleTop() }} />}
       <header className="topbar" ref={top}>
@@ -84,7 +87,7 @@ export function Battle({ session }: { session: Session }) {
         </div>
         <Score s={s} p={1} onOpen={() => setPanel(panel === 'marcador' ? null : 'marcador')} />
       </header>
-      <div className="tools">
+      <div className="tools" role="toolbar" aria-label="Herramientas">
         <Tool icon="menu" label="Salir al menú. La partida se guarda" onClick={() => go('')} />
         <Tool icon="regla" label="Medir (M)" on={s.measuring} onClick={toggleMeasure} />
         <Tool icon="encajar" label="Ver todo el tablero (F)" onClick={() => api.current?.fit()} />
@@ -92,6 +95,7 @@ export function Battle({ session }: { session: Session }) {
         <Tool icon="ojo" label="Campo de visión (L)" on={vision} onClick={() => { if (!vision && !s.selectedId) s.say('Elige una unidad para ver su campo de visión'); setVision(!vision) }} />
         {!flat && <Tool icon="visor" label="Ojos de la unidad (O)" on={!!watcher} onClick={enterEyes} />}
         <Tool icon="registro" label="Registro de combate" on={panel === 'registro'} onClick={() => setPanel(panel === 'registro' ? null : 'registro')} />
+        <Tool icon="grafica" label="Gráficos y diagnóstico (G)" on={panel === 'graficos'} onClick={() => setPanel(panel === 'graficos' ? null : 'graficos')} />
         <Tool icon={st.settings.sound ? 'audio' : 'mudo'} label="Sonido (S silencia)" on={panel === 'sonido'} onClick={() => setPanel(panel === 'sonido' ? null : 'sonido')} />
       </div>
       <PhaseBanner s={s} />
@@ -100,7 +104,7 @@ export function Battle({ session }: { session: Session }) {
       {wide && !showUnit && s.tray.length > 0 && <DiceTray key={g.logN} s={s} />}
       {showUnit && <aside className="unit-panel" aria-label="Unidad seleccionada"><UnitPanel s={s} u={sel} report={vision ? sight.report : []} onPick={id => { const u = g.units.find(x => x.id === id); if (u) api.current?.focus(center(u), true) }} onEyes={flat || !onTable(sel) ? undefined : enterEyes} onClose={() => (wide ? s.select(g.phase === 'despliegue' ? s.selectedId : null) : setUnitOpen(false))} /></aside>}
       </div>
-      {panel && <aside className="side-panel" aria-label={PANEL_NAME[panel]}><header><h2>{PANEL_NAME[panel]}</h2><button className="icon-btn" aria-label="Cerrar" onClick={() => setPanel(null)}><Icon n="cerrar" /></button></header>{panel === 'registro' ? <Log s={s} /> : panel === 'marcador' ? <Scoreboard s={s} /> : <SoundPanel />}</aside>}
+      {panel && <aside className="side-panel" aria-label={PANEL_NAME[panel]}><header><h2>{PANEL_NAME[panel]}</h2><button className="icon-btn" aria-label="Cerrar" onClick={() => setPanel(null)}><Icon n="cerrar" /></button></header>{panel === 'registro' ? <Log s={s} /> : panel === 'marcador' ? <Scoreboard s={s} /> : panel === 'graficos' ? <GraphicsPanel api={api} /> : <SoundPanel />}</aside>}
       <section className="dock" ref={dock}>
         {!wide && s.tray.length > 0 && !unitOpen && <DiceTray key={g.logN} s={s} />}
         {s.myTurn && <Roster s={s} onPick={u => { s.select(u.id); if (onTable(u)) api.current?.focus(center(u), true) }} />}
@@ -129,22 +133,22 @@ function UnitPanel({ s, u, report, onPick, onEyes, onClose }: { s: Session; u: U
   for (const f of u.figures) for (const w of f.weapons) counts[w] = (counts[w] ?? 0) + 1
   const hp = u.figures.reduce((n, f) => n + f.hp, 0), max = u.startCount * d.hp, broken = isBroken(g, u)
   const state = [u.reserve && `En reserva: entra en las rondas ${RESERVE_FROM} y ${RESERVE_LAST}`, u.arrived && 'Recién llegada: no puede cargar', broken && 'Quebrada', onTable(u) && isEngaged(g, u) && 'Trabada', u.still && 'Quieta', u.ran && 'Ha corrido', u.retreated && 'Retirada', u.alert && 'En alerta', u.charged && 'Ha cargado'].filter(Boolean) as string[]
-  const mine = u.owner === g.active && s.myTurn && g.phase !== 'despliegue'
+  const mine = u.owner === g.active && s.myTurn && g.phase !== 'despliegue', st = useStore(), small = st.settings.compacto
   return (
     <>
-      <header className={`side-${u.owner}`}><div><h2>{u.name}</h2><p>{factionOf(g, u.owner).name}</p></div><button className="icon-btn" aria-label="Cerrar ficha" onClick={onClose}><Icon n="cerrar" /></button></header>
+      <header className={`side-${u.owner}`}><div><h2>{u.name}</h2><p>{factionOf(g, u.owner).name}{u.startCount > 1 && ` · ${u.figures.length} de ${u.startCount} figuras`}</p></div><button className="icon-btn" aria-label={small ? 'Desplegar la ficha (C)' : 'Plegar la ficha (C)'} title={small ? 'Desplegar la ficha (C)' : 'Plegar la ficha (C)'} aria-expanded={!small} onClick={() => st.setSettings({ compacto: !small })}><Icon n={small ? 'desplegar' : 'plegar'} /></button><button className="icon-btn" aria-label="Cerrar ficha" onClick={onClose}><Icon n="cerrar" /></button></header>
       <div className="unit-body">
         <div className="bars">
           <div><span>{word('Aguante')}</span><b>{hp} de {max}</b><div className="meter hp"><i style={{ width: `${(hp / max) * 100}%` }} /></div></div>
           <div><span>{word('Presión')}</span><b>{u.pressure} de {d.temple}</b><div className="pips" data-broken={broken}>{Array.from({ length: d.temple }, (_, i) => <i key={i} data-on={i < u.pressure} />)}</div></div>
         </div>
         {state.length > 0 && <p className="state">{state.join(' · ')}</p>}
-        <Stats d={{ ...d, move: d.move + (fx.move ?? 0), armor: d.armor + (fx.armor ?? 0) }} />
-        <div className="row-actions">{onEyes && <button className="btn" onClick={onEyes}><Icon n="visor" />Ver con sus ojos</button>}<InspectButton f={factionOf(g, u.owner)} d={d} side={u.owner} /></div>
+        {!small && <><Stats d={{ ...d, move: d.move + (fx.move ?? 0), armor: d.armor + (fx.armor ?? 0) }} base={d} />
+        <div className="row-actions">{onEyes && <button className="btn" onClick={onEyes}><Icon n="visor" />Ver con sus ojos</button>}<InspectButton f={factionOf(g, u.owner)} d={d} side={u.owner} /></div></>}
         <SightList s={s} report={report} onPick={onPick} />
         {mine && <Orders s={s} u={u} />}
-        <WeaponTable list={Object.keys(counts).map(id => weaponOf(g, u.owner, id))} counts={counts} />
-        <Abilities d={d} />
+        {!small && <><WeaponTable list={Object.keys(counts).map(id => weaponOf(g, u.owner, id))} counts={counts} />
+        <Abilities d={d} /></>}
       </div>
     </>
   )
@@ -226,15 +230,21 @@ function DiceTray({ s }: { s: Session }) {
 }
 const Die = ({ v, ok, i, re }: { v: number; ok: boolean; i: number; re?: boolean }) => <i className="die" data-ok={ok} data-re={re} title={re ? 'Repetido' : undefined} style={{ animationDelay: `${Math.min(i * 18, 500)}ms` }}>{v}</i>
 const Charge = ({ e, title }: { e: ChargeEvent; title: string }) => <section><h3>{title}</h3><div className="dice-row"><span>Carga</span><div><Die v={e.roll} ok={e.ok} i={0} /></div><b>{e.total}″ de {e.need.toFixed(1)}″: {e.ok ? 'llega' : 'no llega'}</b></div></section>
+/** Una tirada: aciertos primero, con el resumen siempre a la vista. */
+function DiceRow({ name, list }: { name: string; list: { v: number; ok: boolean; reroll?: boolean }[] }) {
+  const ok = list.filter(h => h.ok).length, sorted = list.slice().sort((x, y) => Number(y.ok) - Number(x.ok) || y.v - x.v)
+  return <div className="dice-row"><span>{name}</span><div>{sorted.slice(0, 40).map((h, i) => <Die key={i} v={h.v} ok={h.ok} re={h.reroll} i={i} />)}{list.length > 40 && <em>y {list.length - 40} más</em>}</div><b>{ok}<small> de {list.length}</small></b></div>
+}
 function Volley({ e, a, t }: { e: VolleyEvent; a: Unit; t: Unit }) {
-  const row = (list: { v: number; ok: boolean; reroll?: boolean }[]) => <div>{list.slice(0, 40).map((h, i) => <Die key={i} v={h.v} ok={h.ok} re={h.reroll} i={i} />)}{list.length > 40 && <em>y {list.length - 40} más</em>}</div>
+  const sum = (f: (g: VolleyEvent['groups'][number]) => number) => e.groups.reduce((n, g) => n + f(g), 0), shots = sum(g => (g.auto ? g.pens.length : g.hits.length)), hits = sum(g => g.pens.length), pens = sum(g => g.pens.filter(p => p.ok).length)
   return (
     <section><h3><span className={`dot side-${a.owner}`} />{a.name} {e.kind === 'choque' ? 'golpea a' : e.kind === 'alerta' ? 'responde en alerta a' : 'dispara a'} {t.name}</h3>
+      <ol className="funnel" aria-label="Resumen de la descarga">{([['Ataques', shots], ['Impactan', hits], ['Penetran', pens], ['Daño', e.damage]] as const).map(([n, v]) => <li key={n} data-zero={!v}><b>{v}</b>{n}</li>)}</ol>
+      <p className="outcome" data-kill={e.kills > 0}>{e.destroyed ? `${t.name} queda destruida.` : e.damage ? `${e.damage} de daño${e.kills ? `, ${e.kills} ${e.kills === 1 ? 'baja' : 'bajas'}` : ''}.` : 'Sin daño.'}</p>
       {e.groups.map((g, i) => <div key={i} className="volley"><p>{g.count}× {g.weapon}</p>
-        {!g.auto && <div className="dice-row"><span>Impacto {g.need}+</span>{row(g.hits)}<b>{g.hits.filter(h => h.ok).length}</b></div>}
-        {g.pens.length > 0 && <div className="dice-row"><span>Penetra {g.penNeed}+</span>{row(g.pens)}<b>{g.pens.filter(h => h.ok).length}</b></div>}
+        {!g.auto && <DiceRow name={`Impacto ${g.need}+`} list={g.hits} />}
+        {g.pens.length > 0 && <DiceRow name={`Penetra ${g.penNeed}+`} list={g.pens} />}
       </div>)}
-      <p className="outcome">{e.destroyed ? `${t.name} queda destruida.` : e.damage ? `${e.damage} de daño${e.kills ? `, ${e.kills} ${e.kills === 1 ? 'baja' : 'bajas'}` : ''}.` : 'Sin daño.'}</p>
     </section>
   )
 }

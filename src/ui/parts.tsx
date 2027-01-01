@@ -24,11 +24,13 @@ export function Choice<T extends string | number>({ label, value, options, onCha
     </div>
   )
 }
-export function Stats({ d }: { d: UnitDef }) {
-  const rows: [string, string | number, string][] = [
-    ['Mov', `${d.move}″`, 'Movimiento'], ['Bli', d.armor, 'Blindaje: lo que debe igualar la penetración'], ['Agu', d.hp, 'Aguante por figura'], ['Tem', d.temple, 'Temple: con esta presión queda quebrada'], ['Pre', d.presence, 'Presencia por figura para controlar fuentes'],
+/** Con `base` señala los valores que ahora mismo están modificados. */
+export function Stats({ d, base }: { d: UnitDef; base?: UnitDef }) {
+  const diff = (k: 'move' | 'armor') => (base && d[k] !== base[k] ? Math.sign(d[k] - base[k]) : 0)
+  const rows: [string, string | number, string, number?][] = [
+    ['Mov', `${d.move}″`, 'Movimiento', diff('move')], ['Bli', d.armor, 'Blindaje: lo que debe igualar la penetración', diff('armor')], ['Agu', d.hp, 'Aguante por figura'], ['Tem', d.temple, 'Temple: con esta presión queda quebrada'], ['Pre', d.presence, 'Presencia por figura para controlar fuentes'],
   ]
-  return <dl className="stats">{rows.map(([k, v, t]) => <div key={k} title={t}><dt>{k}{WORD[k] && word(k) !== k && <small>{WORD[k]}</small>}</dt><dd>{v}</dd></div>)}</dl>
+  return <dl className="stats">{rows.map(([k, v, t, m]) => <div key={k} title={m ? `${t}. Modificado por rasgos u órdenes` : t} data-mod={m ? (m > 0 ? 'mas' : 'menos') : undefined}><dt>{k}{WORD[k] && word(k) !== k && <small>{WORD[k]}</small>}</dt><dd>{v}{m ? <Icon n={m > 0 ? 'plegar' : 'desplegar'} s={12} /> : null}</dd></div>)}</dl>
 }
 export const traitLine = (w: Weapon) => w.traits.map(t => TRAIT_TEXT[t.key].name + (t.value ? ` ${t.value}` : '')).join(', ')
 export function WeaponTable({ list, counts }: { list: Weapon[]; counts?: Record<string, number> }) {

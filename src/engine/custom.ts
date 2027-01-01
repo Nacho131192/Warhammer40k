@@ -27,6 +27,8 @@ export function parseFaction(text: string, reserved: string[]): { faction?: Fact
   const dice = (o: Obj, k: string, at: string) => {
     try { const d = parseDice(o[k] as string); if (d.n > 12 || d.sides > 20 || d.plus > 40 || !Number.isInteger(d.plus) || d.plus < 0) throw 0 } catch { e(`${at}: «${k}» no es un número ni un dado como "d5+1".`) }
   }
+  /** Valor opcional de un rasgo o habilidad: entero pequeño. Un texto aquí se concatenaría al sumar ataques. */
+  const value = (o: Obj, at: string) => { if (o.value !== undefined && !(Number.isInteger(o.value) && (o.value as number) >= 1 && (o.value as number) <= 20)) e(`${at}: «value» debe ser un entero de 1 a 20.`) }
   const effects = (v: unknown, at: string) => {
     if (!isObj(v)) return e(`${at}: faltan «effects».`)
     for (const [k, x] of Object.entries(v)) {
@@ -60,7 +62,7 @@ export function parseFaction(text: string, reserved: string[]): { faction?: Fact
     str(w, 'id', at); str(w, 'name', at)
     if (w.kind !== 'fuego' && w.kind !== 'choque') e(`${at}: «kind» debe ser "fuego" o "choque".`)
     num(w, 'range', at, 0, 96); num(w, 'aim', at, 2, 10); num(w, 'pen', at, 0, 20); dice(w, 'attacks', at); dice(w, 'dmg', at)
-    arr(w, 'traits', at).forEach(t => { if (!TRAITS.includes(t.key as string)) e(`${at}: rasgo desconocido «${String(t.key)}».`) })
+    arr(w, 'traits', at).forEach(t => { if (!TRAITS.includes(t.key as string)) e(`${at}: rasgo desconocido «${String(t.key)}».`); value(t, at) })
   })
   const ids = new Set(weapons.map(w => w.id))
   const refs = (v: unknown, at: string) => { if (!Array.isArray(v)) return e(`${at}: «weapons» debe ser una lista.`); for (const x of v) if (!ids.has(x)) e(`${at}: arma desconocida «${String(x)}».`) }
@@ -72,12 +74,12 @@ export function parseFaction(text: string, reserved: string[]): { faction?: Fact
     if (!['lider', 'infanteria', 'montada', 'coloso'].includes(u.tag as string)) e(`${at}: «tag» no válido.`)
     num(u, 'move', at, 0, 24); num(u, 'armor', at, 2, 24); num(u, 'hp', at, 1, 60); num(u, 'temple', at, 1, 12); num(u, 'presence', at, 0, 12); num(u, 'radius', at, 0.4, 3)
     refs(u.weapons, at)
-    arr(u, 'abilities', at).forEach(a => { if (!ABIL.includes(a.key as string)) e(`${at}: habilidad desconocida «${String(a.key)}».`) })
+    arr(u, 'abilities', at).forEach(a => { if (!ABIL.includes(a.key as string)) e(`${at}: habilidad desconocida «${String(a.key)}».`); value(a, at) })
     const sizes = arr(u, 'sizes', at)
     if (!sizes.length) e(`${at}: falta al menos un tamaño.`)
     sizes.forEach(z => { num(z, 'count', at, 1, 30); num(z, 'points', at, 1, 2000); if (!Number.isInteger(z.count)) e(`${at}: «count» debe ser entero.`) })
     const opts = arr(u, 'options', at); uniq(opts, at)
-    opts.forEach(o => { str(o, 'id', at); str(o, 'name', at); num(o, 'points', at, 0, 500); refs(o.weapons, at) })
+    opts.forEach(o => { str(o, 'id', at); str(o, 'name', at); num(o, 'points', at, 0, 500); refs(o.weapons, at); if (o.perFive !== undefined && !(Number.isInteger(o.perFive) && (o.perFive as number) >= 1 && (o.perFive as number) <= 5)) e(`${at}: «perFive» debe ser un entero de 1 a 5.`); if (o.replaces !== undefined && typeof o.replaces !== 'boolean') e(`${at}: «replaces» debe ser true o false.`) })
   })
   if (!units.some(u => u.tag === 'lider')) e('Hace falta al menos una unidad con tag "lider".')
   return errors.length ? { errors } : { faction: j as unknown as Faction, errors: [] }

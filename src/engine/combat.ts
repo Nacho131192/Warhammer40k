@@ -44,7 +44,8 @@ export function shootingVolley(s: GameState, a: Unit, t: Unit, alert = false, on
       if (v.nearest <= w.range) inRange = true
       if ((v.sight === 'nada' && !indirect) || gap > w.range) continue
       const covered = !trait(w, 'abrasadora') &&
-        (v.sight !== 'libre' || !!et.cover || (!!ability(s, t, 'parapeto') && t.still) || (!!et.farCover && gap > 18))
+        // No ver al objetivo no es estar a cubierto: la indirecta ya lo paga con su −2.
+        (v.sight === 'cubierta' || !!et.cover || (!!ability(s, t, 'parapeto') && t.still) || (!!et.farCover && gap > 18))
       const close = !!trait(w, 'rafaga') && gap <= w.range / 2
       const key = `${id}|${covered}|${close}|${indirect}`
       let g = map.get(key)
@@ -177,7 +178,9 @@ export function meanDamage(v: Volley, t: Unit): number {
     let ph = g.auto ? 1 : p(g.need)
     if (!g.auto && g.rerollAll) ph += (1 - ph) * ph
     else if (!g.auto && g.rerollOnes) ph += 0.1 * ph
-    total += n * ph * p(g.penNeed) * Math.min(top, Math.max(1, meanDice(g.weapon.dmg) - g.dmgReduction))
+    // Un 10 natural penetra con la tirada mejorada de las armas perforantes.
+    const crit = g.auto ? 0 : 0.1 * (g.rerollAll ? 1 + (1 - p(g.need)) : g.rerollOnes ? 1.1 : 1)
+    total += n * ((ph - crit) * p(g.penNeed) + crit * p(g.critPenNeed)) * Math.min(top, Math.max(1, meanDice(g.weapon.dmg) - g.dmgReduction))
   }
   return Math.min(total, t.figures.reduce((a, f) => a + f.hp, 0))
 }

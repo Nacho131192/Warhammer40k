@@ -112,11 +112,11 @@ def cara(t, b, r=.125, skin_=skin, brow=hair, beard=None, tache=None, hair_=hair
         if fem: q.ball((x - r * 1.0, y + r * .25, 0), (r * .42, r * .42, r * .42)).cap((x - r * .5, y - r * .2, 0), (x - r * .75, y - r * .8, 0), r * .5, r * .2)
         t.clay(hair_, q.warp(comb(170, .004)), r * .05)
     return t
-def capa(t, b, m, inner=None, length=.72, width=1.9, top=None, flare=.5, trim=None, seed=2.):
+def capa(t, b, m, inner=None, length=.72, width=1.9, top=None, flare=.5, trim=None, seed=2., fondo=0.):
     """Capa con pliegues que nace de los hombros."""
     w = b.w; y0 = top or b.top + .02; L = length * b.h; rng = np.random.default_rng(int(seed)); ph = rng.random(4) * 6
     def fn(u, v):
-        a = math.pi * (.5 + u) + (u - .5) * -.25 * (1 - v); s = v ** .75; rx, rz = w * (.62 + .42 * min(1, v * 5) + .5 * s * (.6 + flare)), w * (1.12 + (width - 1.12) * s); f = 1 + v * (.07 * math.sin(u * 30 + ph[0]) + .05 * math.sin(u * 47 + ph[1] + v * 2) + .03 * math.sin(u * 71 + ph[2]))
+        a = math.pi * (.5 + u) + (u - .5) * -.25 * (1 - v); s = v ** .75; rx, rz = w * (.62 + (.42 + fondo) * min(1, v * 5) + .5 * s * (.6 + flare)), w * (1.12 + (width - 1.12) * s); f = 1 + v * (.07 * math.sin(u * 30 + ph[0]) + .05 * math.sin(u * 47 + ph[1] + v * 2) + .03 * math.sin(u * 71 + ph[2]))
         return (math.cos(a) * rx * f + .03 * (1 - v), y0 - L * v + .02 * v * math.sin(u * 19 + ph[3]), math.sin(a) * rz * f)
     t.cloth(y0 - .12, L, .9).sheet(m, fn, 84, 30, .015); edge = [fn(i / 84, .99) for i in range(85)]
     if trim: t.tube(trim, edge, .013, 6, 130)

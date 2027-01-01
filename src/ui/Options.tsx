@@ -5,6 +5,7 @@ import { SCENARIOS } from '../data/maps'
 import { play } from '../app/audio'
 import { graphicsTier } from '../app/storage'
 import { DeleteButton } from './Builder'
+import { QUALITY, TierTable } from './Graphics'
 import { useStore } from './hooks'
 import { Glyph } from './icons'
 import { Choice, Page } from './parts'
@@ -39,7 +40,9 @@ export function Options() {
         {Row({ name: 'Avisar al terminar fase', hint: 'Si quedan unidades sin actuar, pide confirmación.', children: <Toggle label="Avisar al terminar fase" on={s.confirmEnd} set={confirmEnd => st.setSettings({ confirmEnd })} /> })}
         <h2>Presentación</h2>
         {Row({ name: 'Equivalencias con Warhammer 40.000', hint: 'Añade entre paréntesis a qué se parece cada cosa. Es una comparación orientativa: Bajamar no tiene relación con Games Workshop. En una partida empezada, los nombres de las unidades cambian en la siguiente.', children: <Toggle label="Equivalencias" on={s.equivalencias} set={equivalencias => st.setSettings({ equivalencias })} /> })}
-        {Row({ name: 'Gráficos', hint: `En automático, este equipo usa ${{ carta: 'la carta 2D', bajo: 'calidad baja', medio: 'calidad media', alto: 'calidad alta', ultra: 'calidad ultra', maximo: 'calidad máxima' }[graphicsTier('auto')]}. Ultra y Máximo piden una tarjeta gráfica dedicada. La carta es el tablero plano.`, children: <Choice label="Gráficos" value={s.graphics} onChange={graphics => st.setSettings({ graphics })} options={[{ v: 'auto', name: 'Automático' }, { v: 'bajo', name: 'Bajo' }, { v: 'medio', name: 'Medio' }, { v: 'alto', name: 'Alto' }, { v: 'ultra', name: 'Ultra' }, { v: 'maximo', name: 'Máximo' }, { v: 'carta', name: 'Carta 2D' }]} /> })}
+        {Row({ name: 'Gráficos', hint: `En automático, este equipo usa ${{ carta: 'la carta 2D', bajo: 'calidad baja', medio: 'calidad media', alto: 'calidad alta', ultra: 'calidad ultra', maximo: 'calidad máxima' }[graphicsTier('auto')]}. Ultra y Máximo piden una tarjeta gráfica dedicada. La carta es el tablero plano.`, children: <Choice label="Gráficos" value={s.graphics} onChange={graphics => st.setSettings({ graphics })} options={QUALITY} /> })}
+        <TierTable current={s.graphics} />
+        {Row({ name: 'Ficha de unidad plegada', hint: 'En la partida, muestra solo el estado y las órdenes para no tapar el tablero. También con la tecla C.', children: <Toggle label="Ficha de unidad plegada" on={s.compacto} set={compacto => st.setSettings({ compacto })} /> })}
         {Row({ name: 'Animaciones', children: <Toggle label="Animaciones" on={s.motion} set={motion => st.setSettings({ motion })} /> })}
         {Row({ name: 'Tamaño del texto', children: <Choice label="Tamaño del texto" value={s.textScale} onChange={textScale => st.setSettings({ textScale })} options={[{ v: 1, name: 'Normal' }, { v: 1.12, name: 'Grande' }, { v: 1.25, name: 'Muy grande' }]} /> })}
         <h2>Sonido</h2>

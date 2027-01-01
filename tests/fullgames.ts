@@ -32,7 +32,7 @@ export function playPart(part: number) {
   const levels = ['facil', 'normal', 'dificil'] as const
   for (let g = part; g < 24; g += 4) {
       const r = new Rng(77 + g)
-    const lim = [500, 1000, 1500][g % 3], A = BUILTIN[g % 4], B = BUILTIN[(g + 1 + (g >> 2)) % 4]
+    const lim = [500, 1000, 1500][g % 3], A = BUILTIN[g % 6], B = BUILTIN[(g + 1 + ((g / 6) | 0)) % 6]
     let s = createGame({
       seed: g * 31 + 1, map: buildMap(MAP_DEFS[(g >> 1) % 3].id, boardFor(lim)), scenario: SCENARIOS[g % 3], factions,
       players: [{ name: 'A', ai: levels[g % 3], army: randomArmy(A, lim, () => r.next()), mandates: ['caza', 'sondeo'] }, { name: 'B', ai: levels[(g + 1) % 3], army: randomArmy(B, lim, () => r.next()), mandates: ['incursion', 'capitan'] }],

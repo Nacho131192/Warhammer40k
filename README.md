@@ -41,6 +41,8 @@ Sin configurar nada, el juego funciona en modo invitado y guarda el perfil en el
 | Vista cenital | V | Botón |
 | Campo de visión | L | Botón |
 | Ojos de la unidad | O, y Esc para volver | Botón |
+| Plegar la ficha de unidad | C | Botón de la ficha |
+| Gráficos y diagnóstico | G | Botón |
 | Siguiente unidad / Mantener / Fin de fase | Tab o N / H / E | Botones |
 | Silenciar | S | Botón de sonido |
 | Deshacer / Medir / Encajar / Cancelar | Z / M / F / Esc | Botones |

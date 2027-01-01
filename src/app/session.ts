@@ -128,7 +128,7 @@ export class Session {
     const moved: Unit = { ...u, moved: true, ran: plan.runs, still: false, retreated: engagedWith(s, u).length > 0, figures: u.figures.map((f, i) => ({ ...f, pos: plan.spots[i] })) }
     const view: GameState = { ...s, units: s.units.map(x => (x.id === u.id ? moved : x)) }
     g.targets = enemiesOf(view, u.owner).filter(e => shootingVolley(view, moved, e).groups.length > 0).map(e => e.id)
-    if (moved.retreated) g.warnings.push('Retirada: +1 de presión, sin disparar ni cargar')
+    if (moved.retreated) g.warnings.push(ability(s, u, 'inquebrantable') ? 'Retirada: sin disparar ni cargar' : 'Retirada: +1 de presión, sin disparar ni cargar')
     else if (plan.runs) g.warnings.push(g.targets.length ? 'Corre: no podrá cargar' : 'Corre: no podrá disparar ni cargar')
     if (!ability(s, u, 'anfibio') && !ability(s, u, 'volador') && s.scenario.tide[s.round] === 2 && s.map.terrain.some(t => t.kind === 'canal' && plan.spots.some(q => pointInPoly(q, t.poly)))) g.warnings.push('Acaba en un canal y viene pleamar')
     if (enemiesOf(s, u.owner).some(e => e.alert && unitGap(view, e, moved) <= 12)) g.warnings.push('Entra en fuego de alerta')

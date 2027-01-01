@@ -1,6 +1,6 @@
 :root {
   --ink: #14303b; --ink-2: #3d5862; --paper: #fffef9; --shoal: #dcebee; --water: #b8dde8; --deep: #68accc; --bed: #cfdcae; --land: #ecd9a0;
-  --a: #a8125f; --b: #114f94; --a-soft: #f9e4ee; --b-soft: #e0ebf8; --ok: #0c6b52; --bad: #b3261e; --gold: #e0a100; --rule: #a9c0c6;
+  --a: #a8125f; --b: #114f94; --a-soft: #f9e4ee; --b-soft: #e0ebf8; --ok: #0c6b52; --bad: #b3261e; --gold: #e0a100; --rule: #a9c0c6; --line: var(--ink); --track: #cfdde1; --a-ink: var(--a); --b-ink: var(--b); --die: #d5dfe1; --die-ink: #40565e;
   --display: 'Piazzolla Variable', Georgia, serif; --body: 'Sofia Sans Semi Condensed Variable', 'Segoe UI', sans-serif;
   --shadow: 0 3px 14px rgba(20, 48, 59, .22); --ease: cubic-bezier(.16, 1, .3, 1);
   color-scheme: light; accent-color: var(--ink);

@@ -5,9 +5,9 @@ import { SCENARIOS } from '../data/maps'
 import { packToJson, parsePack, type Pack } from '../engine/pack'
 
 export type Graphics = 'auto' | 'carta' | 'bajo' | 'medio' | 'alto' | 'ultra' | 'maximo'
-export interface Settings { speed: 'lenta' | 'normal' | 'rapida'; sound: boolean; volume: number; music: number; confirmEnd: boolean; motion: boolean; textScale: number; graphics: Graphics; liveries: Record<string, string>; equivalencias: boolean }
+export interface Settings { speed: 'lenta' | 'normal' | 'rapida'; sound: boolean; volume: number; music: number; confirmEnd: boolean; motion: boolean; textScale: number; graphics: Graphics; liveries: Record<string, string>; equivalencias: boolean; /** Ficha de unidad plegada a lo esencial. */ compacto: boolean }
 export const DEFAULTS: Settings = {
-  speed: 'normal', sound: true, volume: 0.6, music: 0.4, confirmEnd: true, textScale: 1, graphics: 'auto', liveries: {}, equivalencias: true,
+  speed: 'normal', sound: true, volume: 0.6, music: 0.4, confirmEnd: true, textScale: 1, graphics: 'auto', liveries: {}, equivalencias: true, compacto: false,
   motion: typeof matchMedia === 'undefined' || !matchMedia('(prefers-reduced-motion: reduce)').matches,
 }
 /** Automático: medio en móviles y tabletas, alto en escritorio con holgura. */
